@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="UseAfterMove.Title" xml:space="preserve">
+    <value>Owned value used after move</value>
+  </data>
+  <data name="UseAfterMove.Message" xml:space="preserve">
+    <value>Owned value '{0}' was already moved or disposed and cannot be used here</value>
+  </data>
+  <data name="UseAfterMove.Description" xml:space="preserve">
+    <value>A disposable struct has a single owner. Once the owner disposes it or transfers it, the value must not be used again.</value>
+  </data>
+  <data name="PossibleUseAfterMove.Title" xml:space="preserve">
+    <value>Owned value possibly used after move</value>
+  </data>
+  <data name="PossibleUseAfterMove.Message" xml:space="preserve">
+    <value>Owned value '{0}' may already have been moved or disposed on some path</value>
+  </data>
+  <data name="PossibleUseAfterMove.Description" xml:space="preserve">
+    <value>A disposable struct has a single owner. On at least one path the owner already disposed or transferred the value.</value>
+  </data>
+  <data name="ResourceLeak.Title" xml:space="preserve">
+    <value>Owned value leaks</value>
+  </data>
+  <data name="ResourceLeak.Message" xml:space="preserve">
+    <value>Owned value '{0}' is neither disposed nor transferred before it goes out of scope</value>
+  </data>
+  <data name="ResourceLeak.Description" xml:space="preserve">
+    <value>Only the owner level disposes at scope exit, so an owning local or a by-value parameter must dispose or transfer its value.</value>
+  </data>
+  <data name="PossibleResourceLeak.Title" xml:space="preserve">
+    <value>Owned value may leak</value>
+  </data>
+  <data name="PossibleResourceLeak.Message" xml:space="preserve">
+    <value>Owned value '{0}' may not be disposed on every path</value>
+  </data>
+  <data name="PossibleResourceLeak.Description" xml:space="preserve">
+    <value>An owning slot is disposed on some paths only, so it can leak.</value>
+  </data>
+  <data name="DoubleDispose.Title" xml:space="preserve">
+    <value>Owned value disposed more than once</value>
+  </data>
+  <data name="DoubleDispose.Message" xml:space="preserve">
+    <value>Owned value '{0}' is disposed more than once</value>
+  </data>
+  <data name="DoubleDispose.Description" xml:space="preserve">
+    <value>A disposable value is consumed exactly once. Disposing it again is a double free.</value>
+  </data>
+  <data name="BorrowEscapes.Title" xml:space="preserve">
+    <value>Borrow escapes its owner</value>
+  </data>
+  <data name="BorrowEscapes.Message" xml:space="preserve">
+    <value>Borrow of '{0}' escapes into a member, a closure or a ref return</value>
+  </data>
+  <data name="BorrowEscapes.Description" xml:space="preserve">
+    <value>Member variables may only hold owners, so a reference may not outlive the scope that owns the value.</value>
+  </data>
+  <data name="BorrowConflict.Title" xml:space="preserve">
+    <value>Owned value is borrowed</value>
+  </data>
+  <data name="BorrowConflict.Message" xml:space="preserve">
+    <value>Owned value '{0}' cannot be used, moved or disposed while a borrow is live</value>
+  </data>
+  <data name="BorrowConflict.Description" xml:space="preserve">
+    <value>A reference is exclusive and a read-only reference forbids moving or disposing the owner, so ownership cannot change while a borrow is alive.</value>
+  </data>
+  <data name="BorrowedValueConsumed.Title" xml:space="preserve">
+    <value>Borrowed value is consumed</value>
+  </data>
+  <data name="BorrowedValueConsumed.Message" xml:space="preserve">
+    <value>Borrowed value '{0}' cannot be disposed or transferred</value>
+  </data>
+  <data name="BorrowedValueConsumed.Description" xml:space="preserve">
+    <value>Only the owner level consumes a resource. ref, in and ref readonly views do not own their value, and this is a reference unless the member is readonly.</value>
+  </data>
+  <data name="OwnerOverwritten.Title" xml:space="preserve">
+    <value>Owned value overwritten</value>
+  </data>
+  <data name="OwnerOverwritten.Message" xml:space="preserve">
+    <value>Owned value '{0}' is overwritten while it still owns a resource</value>
+  </data>
+  <data name="OwnerOverwritten.Description" xml:space="preserve">
+    <value>Assigning a new value to a slot drops the previous owner without disposing it, which leaks the resource.</value>
+  </data>
+  <data name="MemberValueCopied.Title" xml:space="preserve">
+    <value>Owning value copied out of a member</value>
+  </data>
+  <data name="MemberValueCopied.Message" xml:space="preserve">
+    <value>Owning value '{0}' cannot be copied out of a member; it must stay owned by the member</value>
+  </data>
+  <data name="MemberValueCopied.Description" xml:space="preserve">
+    <value>Member variables own their resource. Copying an owning struct out of a member would duplicate ownership.</value>
+  </data>
+  <data name="RefReturnSource.Title" xml:space="preserve">
+    <value>Ref return does not borrow a parameter</value>
+  </data>
+  <data name="RefReturnSource.Message" xml:space="preserve">
+    <value>Ref return of '{0}' must originate from a ref parameter or from 'this'</value>
+  </data>
+  <data name="RefReturnSource.Description" xml:space="preserve">
+    <value>A returned reference must borrow a reference input: a ref/in parameter or, for an instance member, its own this. A local or a static field has no owner to borrow from.</value>
+  </data>
+  <data name="RefLevelUpgraded.Title" xml:space="preserve">
+    <value>Reference level cannot be upgraded</value>
+  </data>
+  <data name="RefLevelUpgraded.Message" xml:space="preserve">
+    <value>'{0}' has {1} access but {2} access is required</value>
+  </data>
+  <data name="RefLevelUpgraded.Description" xml:space="preserve">
+    <value>Levels are ordered owner &gt; reference &gt; read-only reference, and a higher level may be bound to a lower one only.</value>
+  </data>
+  <data name="WholeValueCopied.Title" xml:space="preserve">
+    <value>Disposable value copied through a reference</value>
+  </data>
+  <data name="WholeValueCopied.Message" xml:space="preserve">
+    <value>'{0}' is a {1} and cannot take a whole disposable value</value>
+  </data>
+  <data name="WholeValueCopied.Description" xml:space="preserve">
+    <value>Assigning a whole disposable struct is a copy, so only an owner slot can receive it. A reference may rebind with ref or write members that carry no ownership, and unsafe code stays exempt.</value>
+  </data>
+  <data name="Level.Owner" xml:space="preserve">
+    <value>owner</value>
+  </data>
+  <data name="Level.Ref" xml:space="preserve">
+    <value>reference</value>
+  </data>
+  <data name="Level.ReadOnlyRef" xml:space="preserve">
+    <value>read-only reference</value>
+  </data>
+</root>

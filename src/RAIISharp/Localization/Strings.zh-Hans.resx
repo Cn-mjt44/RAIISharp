@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="UseAfterMove.Title" xml:space="preserve">
+    <value>持有值在移动后被使用</value>
+  </data>
+  <data name="UseAfterMove.Message" xml:space="preserve">
+    <value>持有值 '{0}' 已被移动或释放，此处不能再次使用</value>
+  </data>
+  <data name="UseAfterMove.Description" xml:space="preserve">
+    <value>可释放结构体只有一个持有者。一旦持有者释放或转移该值，就不能再次使用它。</value>
+  </data>
+  <data name="PossibleUseAfterMove.Title" xml:space="preserve">
+    <value>持有值可能在移动后被使用</value>
+  </data>
+  <data name="PossibleUseAfterMove.Message" xml:space="preserve">
+    <value>持有值 '{0}' 在某些路径上可能已被移动或释放</value>
+  </data>
+  <data name="PossibleUseAfterMove.Description" xml:space="preserve">
+    <value>可释放结构体只有一个持有者。至少有一条路径上持有者已释放或转移了该值。</value>
+  </data>
+  <data name="ResourceLeak.Title" xml:space="preserve">
+    <value>持有值发生泄漏</value>
+  </data>
+  <data name="ResourceLeak.Message" xml:space="preserve">
+    <value>持有值 '{0}' 在离开作用域前既未释放也未转移</value>
+  </data>
+  <data name="ResourceLeak.Description" xml:space="preserve">
+    <value>只有持有级别会在离开作用域时释放资源，因此持有资源的局部变量或按值参数必须释放或转移其值。</value>
+  </data>
+  <data name="PossibleResourceLeak.Title" xml:space="preserve">
+    <value>持有值可能泄漏</value>
+  </data>
+  <data name="PossibleResourceLeak.Message" xml:space="preserve">
+    <value>持有值 '{0}' 可能并非在所有路径上都被释放</value>
+  </data>
+  <data name="PossibleResourceLeak.Description" xml:space="preserve">
+    <value>持有槽仅在部分路径上被释放，因此可能泄漏。</value>
+  </data>
+  <data name="DoubleDispose.Title" xml:space="preserve">
+    <value>持有值被重复释放</value>
+  </data>
+  <data name="DoubleDispose.Message" xml:space="preserve">
+    <value>持有值 '{0}' 被多次释放</value>
+  </data>
+  <data name="DoubleDispose.Description" xml:space="preserve">
+    <value>可释放值只能被消耗一次，再次释放会造成重复释放。</value>
+  </data>
+  <data name="BorrowEscapes.Title" xml:space="preserve">
+    <value>借用逃逸出持有者</value>
+  </data>
+  <data name="BorrowEscapes.Message" xml:space="preserve">
+    <value>'{0}' 的借用逃逸到了成员、闭包或 ref 返回值中</value>
+  </data>
+  <data name="BorrowEscapes.Description" xml:space="preserve">
+    <value>成员变量只能持有所有者，因此引用不能超出持有该值的作用域。</value>
+  </data>
+  <data name="BorrowConflict.Title" xml:space="preserve">
+    <value>持有值已被借用</value>
+  </data>
+  <data name="BorrowConflict.Message" xml:space="preserve">
+    <value>借用仍存活时，持有值 '{0}' 不能被使用、移动或释放</value>
+  </data>
+  <data name="BorrowConflict.Description" xml:space="preserve">
+    <value>引用是独占的，只读引用禁止移动或释放持有者，因此借用存活期间所有权不能改变。</value>
+  </data>
+  <data name="BorrowedValueConsumed.Title" xml:space="preserve">
+    <value>借用值被消耗</value>
+  </data>
+  <data name="BorrowedValueConsumed.Message" xml:space="preserve">
+    <value>借用值 '{0}' 不能被释放或转移</value>
+  </data>
+  <data name="BorrowedValueConsumed.Description" xml:space="preserve">
+    <value>只有持有级别才能消耗资源。ref、in 与 ref readonly 视图并不拥有其值，而 this 在非 readonly 成员中只是引用。</value>
+  </data>
+  <data name="OwnerOverwritten.Title" xml:space="preserve">
+    <value>持有值被覆盖</value>
+  </data>
+  <data name="OwnerOverwritten.Message" xml:space="preserve">
+    <value>持有值 '{0}' 在仍持有资源时被覆盖</value>
+  </data>
+  <data name="OwnerOverwritten.Description" xml:space="preserve">
+    <value>向槽写入新值会丢弃旧的持有者而不释放它，从而泄漏资源。</value>
+  </data>
+  <data name="MemberValueCopied.Title" xml:space="preserve">
+    <value>持有值被从成员中复制</value>
+  </data>
+  <data name="MemberValueCopied.Message" xml:space="preserve">
+    <value>持有值 '{0}' 不能被复制出成员，它必须继续由该成员持有</value>
+  </data>
+  <data name="MemberValueCopied.Description" xml:space="preserve">
+    <value>成员变量拥有其资源。把持有型结构体复制出成员会导致所有权重复。</value>
+  </data>
+  <data name="RefReturnSource.Title" xml:space="preserve">
+    <value>ref 返回值未借用参数</value>
+  </data>
+  <data name="RefReturnSource.Message" xml:space="preserve">
+    <value>'{0}' 的 ref 返回值必须来自 ref 参数或 'this'</value>
+  </data>
+  <data name="RefReturnSource.Description" xml:space="preserve">
+    <value>返回的引用必须借用引用型输入：ref/in 参数，或实例成员自身的 this。局部变量与静态字段没有可借用的持有者。</value>
+  </data>
+  <data name="RefLevelUpgraded.Title" xml:space="preserve">
+    <value>引用级别不能提升</value>
+  </data>
+  <data name="RefLevelUpgraded.Message" xml:space="preserve">
+    <value>'{0}' 的访问级别为{1}，但此处需要{2}</value>
+  </data>
+  <data name="RefLevelUpgraded.Description" xml:space="preserve">
+    <value>级别顺序为 持有 &gt; 引用 &gt; 只读引用，只能由高级别绑定到低级别。</value>
+  </data>
+  <data name="WholeValueCopied.Title" xml:space="preserve">
+    <value>可释放值通过引用被复制</value>
+  </data>
+  <data name="WholeValueCopied.Message" xml:space="preserve">
+    <value>'{0}' 是{1}，不能整体接收可释放结构体值</value>
+  </data>
+  <data name="WholeValueCopied.Description" xml:space="preserve">
+    <value>对整个可释放结构体赋值属于复制，只有持有槽才能接收。引用可以用 ref 重新绑定，或写入不携带所有权的成员；unsafe 代码不受此限制。</value>
+  </data>
+  <data name="Level.Owner" xml:space="preserve">
+    <value>持有</value>
+  </data>
+  <data name="Level.Ref" xml:space="preserve">
+    <value>引用</value>
+  </data>
+  <data name="Level.ReadOnlyRef" xml:space="preserve">
+    <value>只读引用</value>
+  </data>
+</root>

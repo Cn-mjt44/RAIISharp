@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RAIISharp</RootNamespace>
+    <AssemblyName>RAIISharp</AssemblyName>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <PackageId>RAIISharp</PackageId>
+    <Description>Rust-inspired ownership analysis for IDisposable structs.</Description>
+    <PackageTags>roslyn;analyzer;idisposable;ownership;raii;compile-time</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The package is analyzer-only: the assembly ships under analyzers/ and is loaded by the
+         compiler, never copied to the consumer's output. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Roslyn 4.8 = .NET SDK 8.0 / VS 2022 17.8, the lowest compiler this analyzer supports. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests assert the resource tables and descriptors directly. -->
+    <InternalsVisibleTo Include="RAIISharp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+    <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <!-- Localized analyzer text: NuGet resolves the culture folder next to the analyzer assembly. -->
+    <None Include="$(OutputPath)zh-Hans\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/zh-Hans" Visible="false" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>
