@@ -26,8 +26,18 @@ namespace RAIISharp.Tests
                     public void Use() { }
                 }
 
-                // Plain disposable structs own their resource and are tracked.
-                public struct SD : IDisposable
+                // Ref structs with the disposable pattern own their resource and are tracked.
+                public ref struct SD
+                {
+                    public bool Ok => true;
+
+                    public void Dispose() { }
+
+                    public void Use() { }
+                }
+
+                // A plain struct is freely copyable, so even a disposable one is out of scope.
+                public struct PlainDisposable : IDisposable
                 {
                     public void Dispose() { }
 
@@ -35,37 +45,28 @@ namespace RAIISharp.Tests
                 }
 
                 // Async-only disposal is out of scope.
-                public struct AD : IAsyncDisposable
+                public ref struct AD
                 {
                     public ValueTask DisposeAsync() => default;
 
                     public void Use() { }
                 }
 
-                // Ref structs are bound by their own escape rules and are out of scope.
-                public ref struct RS : IDisposable
+                // A ref struct without a Dispose method is not owned, so it is not tracked either.
+                public ref struct Untracked
                 {
-                    public void Dispose() { }
-
                     public void Use() { }
                 }
 
-                public readonly struct ReadOnlySD : IDisposable
-                {
-                    public void Dispose() { }
-
-                    public void Use() { }
-                }
-
-                // A struct that owns another disposable struct through a member.
-                public struct Owner : IDisposable
+                // A ref struct that owns another tracked ref struct through a member.
+                public ref struct Owner
                 {
                     public SD Field;
 
                     public void Dispose() => Field.Dispose();
                 }
 
-                public struct Box
+                public ref struct Box
                 {
                     public SD Value;
 

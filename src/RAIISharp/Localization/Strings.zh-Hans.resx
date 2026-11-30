@@ -61,7 +61,7 @@
     <value>借用逃逸出持有者</value>
   </data>
   <data name="BorrowEscapes.Message" xml:space="preserve">
-    <value>'{0}' 的借用逃逸到了成员、闭包或 ref 返回值中</value>
+    <value>'{0}' 的借用逃逸到了成员中</value>
   </data>
   <data name="BorrowEscapes.Description" xml:space="preserve">
     <value>成员变量只能持有所有者，因此引用不能超出持有该值的作用域。</value>
@@ -102,14 +102,14 @@
   <data name="MemberValueCopied.Description" xml:space="preserve">
     <value>成员变量拥有其资源。把持有型结构体复制出成员会导致所有权重复。</value>
   </data>
-  <data name="RefReturnSource.Title" xml:space="preserve">
-    <value>ref 返回值未借用参数</value>
+  <data name="BorrowedRefField.Title" xml:space="preserve">
+    <value>ref 字段借用了被跟踪的值</value>
   </data>
-  <data name="RefReturnSource.Message" xml:space="preserve">
-    <value>'{0}' 的 ref 返回值必须来自 ref 参数或 'this'</value>
+  <data name="BorrowedRefField.Message" xml:space="preserve">
+    <value>ref 字段 '{0}' 不能引用可释放的 ref 结构体</value>
   </data>
-  <data name="RefReturnSource.Description" xml:space="preserve">
-    <value>返回的引用必须借用引用型输入：ref/in 参数，或实例成员自身的 this。局部变量与静态字段没有可借用的持有者。</value>
+  <data name="BorrowedRefField.Description" xml:space="preserve">
+    <value>ref 字段把借用存进了成员，而成员只能持有它自己的值。请改为在持有型 ref 结构体中按值持有该成员，或改用 ref 参数传递。</value>
   </data>
   <data name="RefLevelUpgraded.Title" xml:space="preserve">
     <value>引用级别不能提升</value>

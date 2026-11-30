@@ -17,10 +17,10 @@ namespace RAIISharp.Analysis
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Every method body is analyzed, wherever it is declared, and only symbols of plain structs that
-    /// implement <c>IDisposable</c> are tracked. Every such value has exactly one owner; assignments
-    /// transfer ownership, members may only hold owners, and references form a strict level
-    /// hierarchy. Unsafe code is exempt.
+    /// Every method body is analyzed, wherever it is declared, and only symbols of ref structs that
+    /// expose a parameterless <c>Dispose</c> method are tracked. Every such value has exactly one
+    /// owner; assignments transfer ownership, members may only hold owners, and references form a
+    /// strict level hierarchy. Unsafe code is exempt.
     /// </para>
     /// <para>
     /// The analysis runs over the Roslyn <see cref="ControlFlowGraph"/> of the body. A control flow
@@ -50,9 +50,9 @@ namespace RAIISharp.Analysis
     internal sealed class OwnershipWalker
     {
         // ── 分析流程总览（详细说明见 docs/ownership-analysis-workflow.md）──────────────
-        //   步骤 0  分析器入口               过滤出涉及可释放结构体的方法体，建控制流图
+        //   步骤 0  分析器入口               建控制流图
         //   步骤 1  AnalyzeMethod            方法级上下文 + 参数槽位 + 入口状态
-        //   步骤 2  CollectLastUses 等       语法层预处理：最后用途 / 嵌套函数体 / 捕获报告
+        //   步骤 2  CollectLastUses          语法层预处理：最后用途
         //   步骤 3  AnalyzeGraph             单张图的运行环境：handler、capture、两遍调度
         //   步骤 4  RunFixpoint              静默迭代，直到每个块的入状态不再变化
         //   步骤 5  ReportGraph              在收敛状态上走第二遍并报告诊断
@@ -67,9 +67,6 @@ namespace RAIISharp.Analysis
         private readonly Dictionary<ISymbol, bool> _leaks = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
         private readonly Dictionary<SyntaxTree, List<TextSpan>> _unsafeSpans = new Dictionary<SyntaxTree, List<TextSpan>>();
         private readonly HashSet<string> _reported = new HashSet<string>(StringComparer.Ordinal);
-        private readonly HashSet<ISymbol> _captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        private readonly Dictionary<IMethodSymbol, NestedFunction> _functionBodies =
-            new Dictionary<IMethodSymbol, NestedFunction>(SymbolEqualityComparer.Default);
 
         private Dictionary<CaptureId, List<IOperation>> _captures = new Dictionary<CaptureId, List<IOperation>>();
         private Dictionary<ControlFlowRegion, List<OwnershipState>> _regionExits = new Dictionary<ControlFlowRegion, List<OwnershipState>>();
@@ -102,8 +99,16 @@ namespace RAIISharp.Analysis
         /// and the ones that already own a value on entry (everything except <c>out</c>) start out
         /// holding it, so an owner that is never consumed is reported as a leak.
         /// </remarks>
-        public void AnalyzeMethod(ControlFlowGraph graph, IMethodBodyOperation body, IMethodSymbol method)
+        public void AnalyzeMethod(IMethodBodyOperation body, IMethodSymbol method)
         {
+            
+
+            var graph = ControlFlowGraph.Create(body);
+            
+            if (graph is null)
+            {
+                return;
+            }
             // ReturnsByRef and ReturnsByRefReadonly are mutually exclusive, so test them in turn:
             // `ref` only sets the former, and `ref readonly` only sets the latter.
             _returnsLevel = method.ReturnsByRef
@@ -111,7 +116,7 @@ namespace RAIISharp.Analysis
                 : method.ReturnsByRefReadonly ? RefLevel.ReadOnlyRef : RefLevel.Owner;
             _containingType = method.ContainingType;
             _thisLevel = DetermineThisLevel(method);
-
+            
             var entry = new OwnershipState();
             foreach (var parameter in method.Parameters)
             {
@@ -129,8 +134,6 @@ namespace RAIISharp.Analysis
             if (bodyOperation is not null)
             {
                 CollectLastUses(bodyOperation);
-                CollectFunctionBodies(bodyOperation);
-                ReportCaptures();
             }
 
             AnalyzeGraph(graph, entry);
@@ -1268,113 +1271,24 @@ namespace RAIISharp.Analysis
         /// <summary>Handles the value of a <c>return</c>.</summary>
         /// <remarks>
         /// The graph lifts the returned value into the branch that leaves the block, so it arrives here
-        /// instead of as an operation. A by-value return moves the value to the caller, a <c>ref</c>
-        /// return only lends it and is checked instead of moved.
+        /// instead of as an operation. A by-value return moves the value to the caller, while a <c>ref</c>
+        /// return only lends it and consumes nothing.
         /// </remarks>
         private void AnalyzeReturnValue(IOperation value, ref OwnershipState state)
         {
             Analyze(value, ref state);
 
-            if (_returnsLevel != RefLevel.Owner)
+            if (_returnsLevel == RefLevel.Owner)
             {
-                CheckRefReturn(value);
-                return;
-            }
-
-            MoveValue(value, value.Syntax.GetLocation(), ref state);
-        }
-
-        // A returned reference must point into a reference input: a ref/in parameter, or the
-        // member's own `this`, which is a byref for struct members and carries a level like any
-        // other slot. References to locals have no owner to borrow from.
-        private void CheckRefReturn(IOperation returned)
-        {
-            if (!OwnershipModel.IsOwnershipModelType(returned.Type))
-            {
-                return;
-            }
-
-            var location = returned.Syntax.GetLocation();
-            var slot = GetSlotRoot(returned) ?? GetSlotRootOfMemberChain(returned);
-            var root = slot is null ? null : ResolveRoot(slot);
-
-            if (root is IFieldSymbol thisField && IsThisField(thisField) && OwnershipModel.IsOwnershipModelType(thisField.Type))
-            {
-                CheckThisMemberRefReturn(location, thisField.Name);
-                return;
-            }
-
-            if (root is IParameterSymbol parameter && BorrowsParameter(parameter))
-            {
-                return;
-            }
-
-            var name = root is not null && _slots.TryGetValue(root, out var info) ? info.Name : returned.Syntax.ToString();
-            Report(OwnershipRules.RefReturnSource, location, name);
-        }
-
-        /// <summary>Checks a reference returned from the member's own <c>this</c>.</summary>
-        /// <remarks>
-        /// The returned mutability may not exceed the level declared for <c>this</c>, otherwise a read-only
-        /// view would be handing out a writable reference.
-        /// </remarks>
-        private void CheckThisMemberRefReturn(Location location, string memberName)
-        {
-            var required = _returnsLevel;
-            if (_thisLevel < required)
-            {
-                Report(OwnershipRules.RefLevelUpgraded, location, memberName, Describe(_thisLevel), Describe(required));
+                MoveValue(value, value.Syntax.GetLocation(), ref state);
             }
         }
-
-        private bool IsThisField(IFieldSymbol field) =>
-            !field.IsStatic && SymbolEqualityComparer.Default.Equals(field.ContainingSymbol, _containingType);
-
-        // `ref box.Value` where `box` is a ref/in parameter or a ref local: the field itself is not a
-        // slot, but the value it belongs to is.
-        private ISymbol? GetSlotRootOfMemberChain(IOperation value)
-        {
-            var current = Unwrap(value);
-            while (current is IFieldReferenceOperation fieldReference && fieldReference.Instance is not null)
-            {
-                current = Unwrap(fieldReference.Instance);
-            }
-
-            return ReferenceEquals(current, Unwrap(value)) ? null : GetSlotRoot(current);
-        }
-
-        private static IOperation Unwrap(IOperation value)
-        {
-            var current = value;
-            while (true)
-            {
-                switch (current)
-                {
-                    case IConversionOperation conversion:
-                        current = conversion.Operand;
-                        continue;
-                    case IParenthesizedOperation parenthesized:
-                        current = parenthesized.Operand;
-                        continue;
-                    default:
-                        return current;
-                }
-            }
-        }
-
-        // A mutable ref return needs a ref parameter; a read-only ref return may also use an
-        // in / ref readonly parameter.
-        private bool BorrowsParameter(IParameterSymbol parameter) =>
-            parameter.RefKind == RefKind.Ref
-            || (_returnsLevel == RefLevel.ReadOnlyRef
-                && (parameter.RefKind == RefKind.In || parameter.RefKind == RefKind.RefReadOnlyParameter));
 
         /// <summary>Analyzes the body of a lambda or local function.</summary>
         /// <remarks>
         /// A closure becomes a hidden member, so it is walked as a graph of its own with a fresh
         /// context: no enclosing state, no parameters, and a read-only <c>this</c> for a struct member.
-        /// The values it captures from the method around it are already reported by
-        /// <see cref="ReportCaptures"/>.
+        /// A tracked ref struct cannot be captured, so nothing of the surrounding method leaks in.
         /// </remarks>
         private void AnalyzeClosure(ControlFlowGraph nested)
         {
@@ -1403,119 +1317,6 @@ namespace RAIISharp.Analysis
             {
                 _thisLevel = savedThisLevel;
                 _returnsLevel = savedReturnsLevel;
-            }
-        }
-
-        /// <summary>Reports every owned slot a nested function reads from the method around it.</summary>
-        /// <remarks>
-        /// A capture is a syntactic fact about the whole body, so it is collected before the graphs are
-        /// walked: a captured owner is held by the hidden member the capture creates, and must not also
-        /// be reported as a leak of the local it was copied from.
-        /// </remarks>
-        private void ReportCaptures()
-        {
-            foreach (var nested in _functionBodies.Values)
-            {
-                foreach (var capture in CollectCaptures(nested.Body, nested.Span))
-                {
-                    _captured.Add(capture.Symbol);
-                    Report(OwnershipRules.BorrowEscapes, capture.Location, capture.Symbol.Name);
-                }
-            }
-        }
-
-        private static List<Capture> CollectCaptures(IOperation body, TextSpan span)
-        {
-            var captures = new List<Capture>();
-            var pending = new Stack<IOperation>();
-            pending.Push(body);
-
-            while (pending.Count > 0)
-            {
-                var current = pending.Pop();
-                ISymbol? symbol = null;
-                ITypeSymbol? type = null;
-
-                switch (current)
-                {
-                    case ILocalReferenceOperation localReference:
-                        symbol = localReference.Local;
-                        type = localReference.Local.Type;
-                        break;
-                    case IParameterReferenceOperation parameterReference:
-                        symbol = parameterReference.Parameter;
-                        type = parameterReference.Type;
-                        break;
-                }
-
-                if (symbol is not null
-                    && OwnershipModel.IsOwnershipModelType(type)
-                    && !IsDeclaredInside(symbol, body, span)
-                    && !ContainsCapture(captures, symbol))
-                {
-                    captures.Add(new Capture(symbol, current.Syntax.GetLocation()));
-                }
-
-                foreach (var child in current.ChildOperations)
-                {
-                    pending.Push(child);
-                }
-            }
-
-            return captures;
-        }
-
-        /// <summary>Whether a symbol belongs to the nested function rather than to the method around it.</summary>
-        /// <remarks>
-        /// The span is the whole declaration, so the parameters of a lambda or a local function count as
-        /// its own, even though they sit outside its body block.
-        /// </remarks>
-        private static bool IsDeclaredInside(ISymbol symbol, IOperation body, TextSpan span)
-        {
-            foreach (var location in symbol.Locations)
-            {
-                if (location.SourceTree == body.Syntax.SyntaxTree && span.Contains(location.SourceSpan))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        // ── 步骤 2b / 2c：登记嵌套函数体，并在遍历 CFG 之前报告捕获。─────────────────
-        // 原因：捕获是整个方法体的语法事实，必须先于图遍历完成——被捕获的 owner 实际由
-        //       捕获产生的隐藏成员持有，先标记出来，步骤 7 的泄漏检查才会跳过它，
-        //       避免同一个值同时被报"逃逸"和"泄漏"。
-        /// <summary>Maps the symbol of every nested function to the body it declares.</summary>
-        /// <remarks>
-        /// A graph exposes the symbol of a lambda and the symbols of the local functions of a region,
-        /// but not their bodies, so the operation tree is the place to learn which slot a closure body
-        /// captures from.
-        /// </remarks>
-        private void CollectFunctionBodies(IOperation body)
-        {
-            var pending = new Stack<IOperation>();
-            pending.Push(body);
-
-            while (pending.Count > 0)
-            {
-                var current = pending.Pop();
-                switch (current)
-                {
-                    case IAnonymousFunctionOperation anonymous when anonymous.Body is not null:
-                        _functionBodies[anonymous.Symbol] = new NestedFunction(anonymous.Body, anonymous.Syntax.Span);
-                        break;
-
-                    case ILocalFunctionOperation localFunction when localFunction.Body is not null:
-                        _functionBodies[localFunction.Symbol] = new NestedFunction(localFunction.Body, localFunction.Syntax.Span);
-                        break;
-                }
-
-                foreach (var child in current.ChildOperations)
-                {
-                    pending.Push(child);
-                }
             }
         }
 
@@ -2148,7 +1949,7 @@ namespace RAIISharp.Analysis
 
         private void CheckSlot(OwnershipState state, ISymbol slot)
         {
-            if (_captured.Contains(slot) || !state.Slots.TryGetValue(slot, out var status) || status.Moved == MoveStatus.Moved)
+            if (!state.Slots.TryGetValue(slot, out var status) || status.Moved == MoveStatus.Moved)
             {
                 return;
             }
@@ -2283,28 +2084,16 @@ namespace RAIISharp.Analysis
             return false;
         }
 
-        private static bool ContainsCapture(List<Capture> captures, ISymbol candidate)
-        {
-            foreach (var capture in captures)
-            {
-                if (SymbolEqualityComparer.Default.Equals(capture.Symbol, candidate))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         /// <summary>Whether the call releases the value it is made on.</summary>
         /// <remarks>
-        /// The implicit call a <c>using</c> statement emits binds to <c>IDisposable.Dispose</c> rather
-        /// than to the struct's own <c>Dispose</c>, so the receiver decides as well.
+        /// The implicit call a <c>using</c> statement emits binds to the disposable pattern method, which
+        /// for an interface implementation is <c>IDisposable.Dispose</c> rather than the ref struct's own
+        /// <c>Dispose</c>, so the receiver decides as well.
         /// </remarks>
         private bool IsDisposeCall(IInvocationOperation invocation)
         {
-            // CFG 事实：using 的隐式 Dispose 绑定到 IDisposable.Dispose（接口方法），而不是结构体
-            // 自己的 Dispose；只按声明类型判断会漏掉它，所以还要看接收者（文档 P5）。
+            // CFG 事实：using 的隐式 Dispose 在接口实现时绑定到 IDisposable.Dispose（接口方法），
+            // 而不是 ref struct 自己的 Dispose；只按声明类型判断会漏掉它，所以还要看接收者（文档 P5）。
             var method = invocation.TargetMethod;
             if (OwnershipModel.IsDisposeMethod(method))
             {
@@ -2605,33 +2394,6 @@ namespace RAIISharp.Analysis
             public int HandlerOrdinal { get; }
 
             public int TryOrdinal { get; }
-        }
-
-        private readonly struct NestedFunction
-        {
-            public NestedFunction(IBlockOperation body, TextSpan span)
-            {
-                Body = body;
-                Span = span;
-            }
-
-            public IBlockOperation Body { get; }
-
-            /// <summary>Span of the whole declaration, including the parameters.</summary>
-            public TextSpan Span { get; }
-        }
-
-        private readonly struct Capture
-        {
-            public Capture(ISymbol symbol, Location location)
-            {
-                Symbol = symbol;
-                Location = location;
-            }
-
-            public ISymbol Symbol { get; }
-
-            public Location Location { get; }
         }
 
         private sealed class SlotInfo

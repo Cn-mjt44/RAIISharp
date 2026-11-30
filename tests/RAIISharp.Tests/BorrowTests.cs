@@ -93,24 +93,43 @@ namespace RAIISharp.Tests
             """,
             "RAII0008@9");
 
+        // A reference stored into a member escapes: the member outlives the borrow.
         [Fact]
-        public Task ClosureCaptureIsRejected() => Verify.DiagnosticsAsync(
+        public Task ReferenceStoredIntoAMemberEscapes() => Verify.DiagnosticsAsync(
             """
             using Helpers;
-            using System;
 
-            struct C : System.IDisposable
-            { public void Dispose() { }
-                void M()
+            ref struct Box
+            {
+                public SD Value;
+                public SD Other;
+
+                public void Dispose()
                 {
-                    var d = new SD();
-                    Action capture = () => d.Use();
-                    capture();
-                    d.Dispose();
+                    ref SD alias = ref Other;
+                    Value = alias;
+                    alias.Dispose();
                 }
             }
             """,
-            "RAII0006@9");
+            "RAII0006@11");
+
+        // A ref field of a tracked value would be RAII0013, but C# already rejects that declaration
+        // (CS9050), so only the allowed case can be compiled and asserted.
+        [Fact]
+        public Task RefFieldOfAnUntrackedValueIsAllowed() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            ref struct Holder
+            {
+                private ref int _value;
+
+                public Holder(ref int value) => _value = ref value;
+
+                public int Read() => _value;
+            }
+            """);
 
         [Fact]
         public Task LocalsDeclaredInsideAClosureAreTracked() => Verify.DiagnosticsAsync(

@@ -74,7 +74,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box
+            ref struct Box
             { public SD Value; }
 
             struct C : System.IDisposable
@@ -82,20 +82,6 @@ namespace RAIISharp.Tests
                 ref SD Borrow(ref Box box) => ref box.Value;
             }
             """);
-
-        [Fact]
-        public Task Principle3_RefReturnFromAStaticFieldIsRejected() => Verify.DiagnosticsAsync(
-            """
-            using Helpers;
-
-            struct C : System.IDisposable
-            { public void Dispose() { }
-                private static SD _value;
-
-                ref SD Borrow() => ref _value;
-            }
-            """,
-            "RAII0011@7");
 
         // Principle 4: an owner leaving its scope must be disposed unless it was moved.
         [Fact]
@@ -143,7 +129,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@7");
+            "RAII0012@7");
 
         [Fact]
         public Task Principle5_WholeAssignmentThroughAReferenceLocalIsRejected() => Verify.DiagnosticsAsync(
@@ -161,14 +147,14 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@9");
+            "RAII0012@9");
 
         [Fact]
         public Task Principle5_WholeAssignmentToThisIsRejected() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
-            struct C : System.IDisposable
+            ref struct C : System.IDisposable
             { public void Dispose() { }
                 void M()
                 {
@@ -176,7 +162,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@7");
+            "RAII0012@7");
 
         [Fact]
         public Task Principle5_RefRebindingIsAllowed() => Verify.DiagnosticsAsync(
@@ -203,7 +189,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box
+            ref struct Box
             { public SD Value; }
 
             struct C : System.IDisposable
@@ -215,7 +201,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@11");
+            "RAII0012@11");
 
         [Fact]
         public Task Principle5_OwnershipFreeMemberOfAReferenceIsAllowed() => Verify.DiagnosticsAsync(
@@ -239,7 +225,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 public SD Value;
             }
@@ -329,7 +315,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 public SD Value;
 
@@ -342,7 +328,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 public SD Value;
 
@@ -356,7 +342,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Buffer : System.IDisposable
+            ref struct Buffer : System.IDisposable
             {
                 private SD _value;
 
@@ -371,14 +357,14 @@ namespace RAIISharp.Tests
                 public void Reset() => _value = new SD();
             }
             """,
-            "RAII0013@15");
+            "RAII0012@15");
 
         [Fact]
         public Task Principle7_ReadOnlyDisposeStillReleasesAMutableMember() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
-            struct Buffer : System.IDisposable
+            ref struct Buffer : System.IDisposable
             {
                 private SD _value;
 
@@ -394,7 +380,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            readonly struct Buffer : System.IDisposable
+            readonly ref struct Buffer : System.IDisposable
             {
                 public readonly SD Value;
 
@@ -411,7 +397,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 public SD Value;
 
@@ -427,7 +413,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 private SD _value;
 
@@ -437,7 +423,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@9");
+            "RAII0012@9");
 
         // Principle 8: a member is reachable only at or below the level of the symbol naming it.
         [Fact]
@@ -445,7 +431,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct Box : System.IDisposable
+            ref struct Box : System.IDisposable
             { public void Dispose() { }
                 public readonly SD ReadOnlyValue;
 
@@ -482,13 +468,9 @@ namespace RAIISharp.Tests
             "RAII0003@16");
 
         [Fact]
-        public Task Principle9_SynthesizedRecordMembersAreQuiet() => Verify.DiagnosticsAsync(
+        public Task Principle9_InterfaceStaticMemberIsAnalyzed() => Verify.DiagnosticsAsync(
             """
             using Helpers;
-
-            record struct R(SD Value);
-
-            record class C(SD Value);
 
             interface IFlow
             {
@@ -499,7 +481,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@11");
+            "RAII0003@7");
 
         [Fact]
         public Task Principle9_BorrowsAreCheckedInAClassMethod() => Verify.DiagnosticsAsync(
@@ -520,61 +502,40 @@ namespace RAIISharp.Tests
             "RAII0007@9");
 
         [Fact]
-        public Task Principle9_AClassOwnsItsFields() => Verify.DiagnosticsAsync(
+        public Task Principle9_ARefStructCannotCopyAMemberOut() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
-            class Canvas
+            ref struct Canvas
             {
                 private SD _value;
 
                 public Canvas(SD value) => _value = value;
-
-                public void Replace() => _value = new SD();
 
                 public void Consume() => _value.Dispose();
 
                 public SD Steal() => _value;
             }
             """,
-            "RAII0010@13");
+            "RAII0010@11");
 
         [Fact]
-        public Task Principle9_APlainStructThisIsAReference() => Verify.DiagnosticsAsync(
+        public Task Principle9_ARefStructThisIsAReference() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
-            struct Plain
+            ref struct Plain
             {
                 public SD Value;
 
                 public void Replace() => Value = new SD();
             }
             """,
-            "RAII0013@7");
+            "RAII0012@7");
 
+        // Principle 9: only ref structs that expose Dispose take part.
         [Fact]
-        public Task Principle9_AClassLambdaKeepsTheInstanceItCaptures() => Verify.DiagnosticsAsync(
-            """
-            using Helpers;
-            using System;
-
-            class Holder
-            {
-                private SD _value;
-
-                public void M()
-                {
-                    Action act = () => _value = new SD();
-                    act();
-                    _value.Dispose();
-                }
-            }
-            """);
-
-        // Principle 9: only plain structs that implement IDisposable take part.
-        [Fact]
-        public Task Principle9_OnlyDisposableStructsAreTracked() => Verify.DiagnosticsAsync(
+        public Task Principle9_OnlyDisposableRefStructsAreTracked() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -586,25 +547,74 @@ namespace RAIISharp.Tests
                     created.Use();
                 }
 
-                void RefStructsAreIgnored()
+                void PlainStructsAreIgnored()
                 {
-                    var created = new RS();
+                    var created = new PlainDisposable();
                     created.Use();
                 }
 
-                void AsyncOnlyStructsAreIgnored()
+                void RefStructsWithoutDisposeAreIgnored()
+                {
+                    var created = new Untracked();
+                    created.Use();
+                }
+
+                void AsyncOnlyRefStructsAreIgnored()
                 {
                     var created = new AD();
                     created.Use();
                 }
 
-                void StructsAreTracked()
+                void RefStructsWithDisposeAreTracked()
                 {
                     var created = new SD();
                     created.Use();
                 }
             }
             """,
-            "RAII0003@25");
+            "RAII0003@31");
+
+        // The pattern is the contract; a ref struct may implement IDisposable explicitly since C# 13.
+        [Fact]
+        public Task Principle9_ExplicitInterfaceDisposeIsTracked() => Verify.DiagnosticsAsync(
+            """
+            ref struct Frame : System.IDisposable
+            {
+                void System.IDisposable.Dispose() { }
+
+                public void Use() { }
+            }
+
+            struct C
+            {
+                void M()
+                {
+                    var frame = new Frame();
+                    frame.Use();
+                }
+            }
+            """,
+            "RAII0003@12");
+
+        // The classic dispose pattern takes a bool, so it is not the parameterless method `using` binds to.
+        [Fact]
+        public Task Principle9_DisposeWithParametersIsNotTheDisposablePattern() => Verify.DiagnosticsAsync(
+            """
+            ref struct Pattern
+            {
+                public void Dispose(bool disposing) { }
+
+                public void Use() { }
+            }
+
+            struct C
+            {
+                void M()
+                {
+                    var value = new Pattern();
+                    value.Use();
+                }
+            }
+            """);
     }
 }

@@ -13,5 +13,5 @@
   <Folder Name="/tests/">
     <Project Path="tests/RAIISharp.Tests/RAIISharp.Tests.csproj" />
   </Folder>
-  <Project Path="RoslynCGFTry/RoslynCGFTry.csproj" />
+  <Project Path="RoslynCFGLearn/RoslynCGFTry.csproj" />
 </Solution>

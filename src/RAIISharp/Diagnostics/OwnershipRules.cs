@@ -36,14 +36,14 @@ namespace RAIISharp.Diagnostics
         /// <summary>An owning value is copied out of a member instead of being moved in place.</summary>
         public const string MemberValueCopied = "RAII0010";
 
-        /// <summary>A ref return does not originate from a ref/in parameter.</summary>
-        public const string RefReturnSource = "RAII0011";
-
         /// <summary>A reference level would be upgraded (read-only to reference, reference to owner).</summary>
-        public const string RefLevelUpgraded = "RAII0012";
+        public const string RefLevelUpgraded = "RAII0011";
 
         /// <summary>A whole disposable value is assigned to storage that is only a reference.</summary>
-        public const string WholeValueCopied = "RAII0013";
+        public const string WholeValueCopied = "RAII0012";
+
+        /// <summary>A ref field borrows a tracked value, so the member would outlive the owner.</summary>
+        public const string BorrowedRefField = "RAII0013";
     }
 
     /// <summary>
@@ -84,14 +84,14 @@ namespace RAIISharp.Diagnostics
         internal static readonly DiagnosticDescriptor MemberValueCopied =
             Create(OwnershipDiagnosticIds.MemberValueCopied, "MemberValueCopied", DiagnosticSeverity.Warning);
 
-        internal static readonly DiagnosticDescriptor RefReturnSource =
-            Create(OwnershipDiagnosticIds.RefReturnSource, "RefReturnSource", DiagnosticSeverity.Warning);
-
         internal static readonly DiagnosticDescriptor RefLevelUpgraded =
             Create(OwnershipDiagnosticIds.RefLevelUpgraded, "RefLevelUpgraded", DiagnosticSeverity.Warning);
 
         internal static readonly DiagnosticDescriptor WholeValueCopied =
             Create(OwnershipDiagnosticIds.WholeValueCopied, "WholeValueCopied", DiagnosticSeverity.Warning);
+
+        internal static readonly DiagnosticDescriptor BorrowedRefField =
+            Create(OwnershipDiagnosticIds.BorrowedRefField, "BorrowedRefField", DiagnosticSeverity.Warning);
 
         private static DiagnosticDescriptor Create(string id, string key, DiagnosticSeverity severity) =>
             new DiagnosticDescriptor(

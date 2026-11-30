@@ -162,7 +162,7 @@ namespace RAIISharp.Tests
                     {
                         d.Use();
                     }
-                    catch (Exception) when (d.Equals(null))
+                    catch (Exception) when (d.Ok)
                     {
                         d.Dispose();
                     }

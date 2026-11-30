@@ -1,8 +1,76 @@
-bin/
-obj/
-*.user
-*.suo
-.vs/
-.idea/
-*.nupkg
+# ---------------------------------------------------------------------------
+# .NET build output and caches
+# ---------------------------------------------------------------------------
+[Bb]in/
+[Oo]bj/
 artifacts/
+publish/
+
+# Compiled assemblies, debug symbols and compiler/linker intermediates
+*.dll
+*.exe
+*.pdb
+*.mdb
+*.cache
+*.ilk
+*.exp
+*.lib
+*.obj
+*.o
+*.tlog
+*.binlog
+
+# NuGet restore state and packages
+packages/
+.nuget/
+*.nupkg
+*.snupkg
+project.lock.json
+project.assets.json
+*.nuget.props
+*.nuget.targets
+
+# ---------------------------------------------------------------------------
+# Test and coverage results
+# ---------------------------------------------------------------------------
+[Tt]est[Rr]esult*/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+BenchmarkDotNet.Artifacts/
+
+# Verify snapshot scratch files (*.verified.* are the committed ones)
+*.received.*
+
+# ---------------------------------------------------------------------------
+# IDE and user-specific files
+# ---------------------------------------------------------------------------
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/extensions.json
+.idea/
+*.user
+*.rsuser
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+*.svclog
+*.psess
+*.vsp
+*.vspx
+
+# ---------------------------------------------------------------------------
+# RoslynCGFLearn scratch output (written next to the current directory when it runs)
+# ---------------------------------------------------------------------------
+output*.xml
+output*.json
+cfg_*.xml
+cfg_*.json

@@ -3,10 +3,10 @@ using System;
 namespace RAIISharp.Sample
 {
     /// <summary>
-    /// A disposable struct. It is both the only kind of value the model tracks and the only kind of
-    /// type whose members the analyzer inspects.
+    /// A stack-bound value with the disposable pattern. It is both the only kind of value the model
+    /// tracks and the only kind of type whose members the analyzer inspects for ownership.
     /// </summary>
-    internal struct Frame : IDisposable
+    internal ref struct Frame
     {
         public int ver;
         private readonly int _id;
@@ -24,11 +24,11 @@ namespace RAIISharp.Sample
     /// `this` is an input parameter: a reference inside an ordinary member, a read-only reference
     /// inside a `readonly` member, and the owner inside a constructor.
     /// </summary>
-    internal struct Canvas : IDisposable
+    internal ref struct Canvas
     {
         public Frame Current;
 
-        // Owner `this`: a constructor may take a whole disposable value into a member.
+        // Owner `this`: a constructor may take a whole tracked value into a member.
         public Canvas(Frame current) => Current = current;
 
         // Reference `this`: reading and disposing a member is allowed.
@@ -36,8 +36,8 @@ namespace RAIISharp.Sample
 
         public void Consume() => Current.Dispose();
 
-        // Reference `this` cannot take a whole disposable value.
-        public void Reset() => Current = new Frame(0); // RAII0013
+        // Reference `this` cannot take a whole tracked value.
+        public void Reset() => Current = new Frame(0); // RAII0012
 
         // Read-only `this` can do neither.
         public readonly void Inspect() => Current.Dispose(); // RAII0008
@@ -46,23 +46,11 @@ namespace RAIISharp.Sample
     }
 
     /// <summary>A reference is never assigned as a whole; it is only rebound with `ref`.</summary>
-    internal struct FrameHolder : IDisposable
+    internal ref struct FrameHolder
     {
-        public void Dispose() { }
-
-        public void Replace(ref Frame frame) => frame = new Frame(1); // RAII0013
+        public void Replace(ref Frame frame) => frame = new Frame(1); // RAII0012
 
         public void Rebind(ref Frame target, ref Frame replacement) => target = ref replacement;
-    }
-
-    /// <summary>A static field has no owner to borrow from, so returning a ref to it is rejected.</summary>
-    internal struct SharedFrame : IDisposable
-    {
-        private static Frame s_value;
-
-        public ref Frame Borrow() => ref s_value; // RAII0011
-
-        public void Dispose() { }
     }
 
     /// <summary>
@@ -70,7 +58,7 @@ namespace RAIISharp.Sample
     /// readonly members and readonly fields. A read-only reference may read and be read through, but
     /// it can never write, dispose, move or take a whole value.
     /// </summary>
-    internal struct FrameInspector : IDisposable
+    internal ref struct FrameInspector
     {
         public Frame Current;
         public readonly Frame Pinned;
@@ -155,10 +143,10 @@ namespace RAIISharp.Sample
     }
 
     /// <summary>
-    /// A readonly struct sees `this` as a read-only reference in every member, and all of its fields
-    /// are readonly as well, so they stay read-only references even inside `Dispose`.
+    /// A readonly ref struct sees `this` as a read-only reference in every member, and all of its
+    /// fields are readonly as well, so they stay read-only references even inside `Dispose`.
     /// </summary>
-    internal readonly struct ReadOnlyFrame : IDisposable
+    internal readonly ref struct ReadOnlyFrame
     {
         public readonly Frame Value;
 
@@ -175,7 +163,7 @@ namespace RAIISharp.Sample
     /// `Dispose` owns the instance it releases, so it may drop a whole member or the instance itself.
     /// Any other member only sees `this` as a reference.
     /// </summary>
-    internal struct ResettableFrame : IDisposable
+    internal ref struct ResettableFrame
     {
         public Frame Current;
 
@@ -185,15 +173,15 @@ namespace RAIISharp.Sample
             this = default;
         }
 
-        // A whole disposable value still needs the owner level.
-        public void Reset() => Current = new Frame(18); // RAII0013
+        // A whole tracked value still needs the owner level.
+        public void Reset() => Current = new Frame(18); // RAII0012
     }
 
     /// <summary>
     /// `out` produces a value instead of consuming one: the callee writes a fresh owner and the caller
     /// receives it, so the callee owes no dispose while the caller becomes the new owner.
     /// </summary>
-    internal struct FrameFactory : IDisposable
+    internal ref struct FrameFactory
     {
         public Frame Current;
 
@@ -228,10 +216,6 @@ namespace RAIISharp.Sample
         // `out` needs an owner slot, so a member reached through `this` cannot receive it.
         public void CreateIntoMember() => Create(out Current); // RAII0008
 
-        // Static storage owns its value, so it can receive one.
-        private static Frame s_shared;
-        public static void CreateIntoStatic() => Create(out s_shared);
-
         // A constructor owns the instance it builds, so the same write is allowed there.
         public FrameFactory(int id) : this() => Create(out Current);
 
@@ -252,11 +236,9 @@ namespace RAIISharp.Sample
         }
     }
 
-    /// <summary>Every violation below lives in a disposable struct, so every one is analyzed.</summary>
-    internal struct Demos : IDisposable
+    /// <summary>Every violation below lives in a method body, so every one is analyzed.</summary>
+    internal ref struct Demos
     {
-        public void Dispose() { }
-
         public void DoubleDispose()
         {
             var frame = new Frame(1);
@@ -307,15 +289,15 @@ namespace RAIISharp.Sample
         {
             var frame = new Frame(7);
             ref var reference = ref frame;
-            reference = new Frame(8); // RAII0013: a whole value is a copy
+            reference = new Frame(8); // RAII0012: a whole value is a copy
             reference.Render();
             frame.Dispose();
         }
     }
 
     /// <summary>
-    /// Every method body is analyzed, including this entry point: the disposable struct it creates is
-    /// an owner and has to be disposed, while the values it only passes around stay untracked.
+    /// Every method body is analyzed, including this entry point: the ref struct it creates is an
+    /// owner and has to be disposed, while the values it only passes around stay untracked.
     /// </summary>
     internal static class Program
     {
@@ -329,7 +311,6 @@ namespace RAIISharp.Sample
             demos.BorrowConflict();
             demos.CopyOutOfMember();
             demos.WholeAssignmentThroughAReference();
-            demos.Dispose();
 
             var canvas = new Canvas(new Frame(9));
             canvas.Render();
@@ -366,13 +347,11 @@ namespace RAIISharp.Sample
             FrameFactory.CreateAndConsume();
             FrameFactory.CreateAndLeak();
             FrameFactory.CreateOverExistingOwner();
-            FrameFactory.CreateIntoStatic();
             FrameFactory.TryPattern();
 
             var factory = new FrameFactory(17);
             factory.CreateIntoMember();
             factory.Dispose();
-
 
             Console.WriteLine("done");
         }

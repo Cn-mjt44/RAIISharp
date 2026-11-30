@@ -2,7 +2,9 @@ English | [简体中文](README.zh-Hans.md)
 
 # RAIISharp
 
-A Roslyn analyzer that applies Rust-style ownership analysis to disposable **structs**.
+A Roslyn analyzer that applies Rust-style ownership analysis to disposable **ref structs** — stack-bound
+values that expose a parameterless `Dispose` method. (The examples below use a `ref struct Frame`
+that owns a resource and implements `void Dispose()`.)
 
 The model is deliberately narrow: it enforces a single-owner, tree-shaped program so that
 use-after-dispose, double-dispose, leaked resources and dangling references become compile-time
@@ -27,20 +29,22 @@ through a reference) is rejected instead of being tracked.
    Assigning a member that itself holds a disposable struct is rejected too, because that member
    transfer needs the owner level.
 6. **Assigning a whole disposable value is a copy, so only unsafe code may do it through a
-   reference.** Only an owner slot can take a whole disposable struct. Wrap the assignment in
+   reference.** Only an owner slot can take a whole tracked value. Wrap the assignment in
    `unsafe` to opt out.
 7. **`this` is an input parameter.** Inside an ordinary struct member it is a reference; inside a
-   `readonly` member or a `readonly struct` it is a read-only reference; inside a constructor,
-   inside `Dispose`, and inside any class member, it is the owner of the instance whose fields it
-   holds.
+   `readonly` member or a `readonly ref struct` it is a read-only reference; inside a constructor and
+   inside `Dispose`, it is the owner of the instance and of the fields it holds. A class `this` owns
+   its fields as well, although a class can never hold a `ref struct` field.
 8. **A member is never reachable above the level of the symbol naming it.** A field of `this` has
    the level of `this` (clamped to read-only when the field is `readonly`), and a member reached
    through a reference stays a reference.
-9. **Every method body is analyzed; only plain structs that implement `IDisposable` are tracked.**
-   The check follows the value, so a class, a plain struct or a `ref struct` method is inspected as
-   soon as it declares, borrows, moves or consumes one. Classes themselves are ordinary
-   garbage-collected references, `ref struct`s are bound by their own escape rules, async-only
-   disposal is out of scope, and a disposable struct that never appears in a body is never reported.
+9. **Every method body is analyzed; only `ref struct`s that expose a parameterless `Dispose` method
+   are tracked.** The check follows the value, so a class, a plain struct or another ref struct method
+   is inspected as soon as it declares, borrows, moves or consumes one. Classes are ordinary
+   garbage-collected references, plain structs are freely copyable values, async-only disposal is out
+   of scope, and a tracked ref struct that never appears in a body is never reported. The `Dispose`
+   method is the contract rather than `IDisposable`: a ref struct could not implement an interface
+   before C# 13, and the pattern is what `using` binds to.
 10. **Unsafe code is exempt.** Anything inside an `unsafe` member or `unsafe` block is not analysed.
 
 ## What each operation means
@@ -49,11 +53,11 @@ through a reference) is rejected instead of being tracked.
 | --- | --- |
 | `var a = new S();` | `a` becomes the owner of a fresh value. |
 | `a = b;` where `a` is an owner | Ownership **moves** from `b` to `a`; `b` is dead afterwards. Structs that own a resource are never `Copy`. |
-| `a = b;` where `a` is a reference | **Rejected** (`RAII0013`): a whole assignment is a copy. Rebind with `ref` or write a member instead. |
+| `a = b;` where `a` is a reference | **Rejected** (`RAII0012`): a whole assignment is a copy. Rebind with `ref` or write a member instead. |
 | `ref S r = ref d;` | Reference local (exclusive). |
 | `ref readonly S r = ref d;` | Read-only reference local. |
 | `r = ref other;` | Rebinds the reference; no ownership changes. |
-| `a.Field = b;` | Allowed when `a` is an owner. Rejected (`RAII0013`) when `a` is only a reference and `Field` holds a disposable struct. |
+| `a.Field = b;` | Allowed when `a` is an owner. Rejected (`RAII0012`) when `a` is only a reference and `Field` holds a tracked value. |
 | `var x = a.F;` | **Rejected** (`RAII0010`): an owning value cannot be copied out of a member. |
 | `x.Dispose()` | Consumes the value. Needs reference level or higher. |
 | `using` / `using var` | Consumes the owner at the end of the scope, on every exit path. |
@@ -75,10 +79,14 @@ through a reference) is rejected instead of being tracked.
 * Disposing is a write: it needs reference level or higher. Transferring ownership needs owner level,
   so a `ref` parameter, a reference local and a non-readonly `this` can dispose a value but can never
   move it out.
-* A `ref` return must borrow a reference input. A local or a static field has no owner to borrow
-  from and is reported as `RAII0011`.
-* Captures (lambdas, local functions) become member references under the hood, so capturing an
-  owned value is rejected.
+* A `ref` return must borrow a reference input or a member of `this`. C# enforces that on its own for
+  a tracked value: a local cannot be returned by `ref`, and a ref struct can be neither a static field
+  nor a field of a class, so no diagnostic is needed.
+* Captures (lambdas, local functions) become member references under the hood, but C# forbids
+  capturing a `ref struct` in the first place, so a tracked value can never be captured.
+* A `ref` or `ref readonly` field may never borrow a tracked value (`RAII0013`): a member owns what it
+  holds, so a borrow cannot live in one. C# already rejects a `ref` field of a `ref struct` type
+  (`CS9050`), so the rule is a safety net rather than something code can currently trigger.
 
 ### Read-only references
 
@@ -129,7 +137,7 @@ read-only, so they can read a member's value but never dispose or reassign it. A
 takes a value from the constructor, which means the only owner of a resource must not live in one:
 
 ```csharp
-internal readonly struct ReadOnlyFrame : IDisposable
+internal readonly ref struct ReadOnlyFrame
 {
     public readonly Frame Value;
 
@@ -209,14 +217,14 @@ if (TryCreate(2, out var frame))
 | `RAII0003` | Warning | Owned value leaks |
 | `RAII0004` | Info | Owned value may leak on some path |
 | `RAII0005` | Warning | Owned value disposed more than once |
-| `RAII0006` | Warning | Borrow escapes into a member or a closure |
+| `RAII0006` | Warning | Borrow escapes into a member |
 | `RAII0007` | Warning | Owner used, moved or disposed while a borrow is live |
 | `RAII0008` | Warning | Borrowed value is consumed |
 | `RAII0009` | Warning | Owned value overwritten without being disposed |
 | `RAII0010` | Warning | Owning value copied out of a member |
-| `RAII0011` | Warning | Ref return does not borrow a parameter or `this` |
-| `RAII0012` | Warning | Reference level cannot be upgraded |
-| `RAII0013` | Warning | Whole disposable value assigned through a reference |
+| `RAII0011` | Warning | Reference level cannot be upgraded |
+| `RAII0012` | Warning | Whole disposable value assigned through a reference |
+| `RAII0013` | Warning | Ref field borrows a tracked value |
 
 ## Localization
 
@@ -293,7 +301,7 @@ void Consume(Frame frame) => frame.Dispose();
 void Mutate(ref Frame frame) => frame.Dispose();
 void Inspect(in Frame frame) => frame.Render();
 
-struct Canvas : IDisposable
+ref struct Canvas
 {
     private Frame _current;
 
@@ -305,7 +313,7 @@ struct Canvas : IDisposable
     public void Dispose() => _current.Dispose();
 
     // A whole disposable value cannot be assigned through a reference.
-    public void Reset() => _current = new Frame(0); // RAII0013
+    public void Reset() => _current = new Frame(0); // RAII0012
 }
 ```
 
@@ -349,10 +357,11 @@ reports.
 The CFG-driven design — basic blocks and edges, detached `finally` regions, handler seeding and the
 two-pass fixpoint — is explained in [docs/ownership-analysis-workflow.md](docs/ownership-analysis-workflow.md).
 
-* Every method body is analyzed, regardless of the type that declares it. Only symbols of plain
-  structs that implement `IDisposable` are tracked, so a class, a `ref struct` or a struct that only
-  implements `IAsyncDisposable` is never itself an owner, while the disposable structs it uses are.
-* A disposable struct declared outside such a body, such as another type's field, is only seen
+* Every method body is analyzed, regardless of the type that declares it. Only symbols of ref structs
+  that expose a parameterless `Dispose` method are tracked, so a class, a plain struct (even an
+  `IDisposable` one) and a ref struct without `Dispose` are never themselves owners, while the tracked
+  ref structs they use are.
+* A tracked ref struct declared outside such a body, such as another ref struct's field, is only seen
   through the code that touches it.
 * Every analyzed method body is walked separately, along the control flow graph the compiler builds for
   it. The state of a block is the join of the states its predecessors hand over, so a move on one
@@ -367,12 +376,15 @@ two-pass fixpoint — is explained in [docs/ownership-analysis-workflow.md](docs
   to pass a read-only reference instead, and `ref` to pass a reference.
 * `this` is a reference in ordinary struct members and a read-only reference in readonly members, so
   disposing a field needs no annotation while a readonly member can only read it. A constructor, a
-  `Dispose` method and a class `this` own their fields and may store a whole value into them.
+  `Dispose` method and a class `this` own their fields and may store a whole value into them; a class
+  cannot hold a ref struct field, so in practice only ref struct constructors and `Dispose` do.
   Otherwise a whole disposable value can only be stored into a member by an owner: a constructor or
   an owner slot.
 * A `readonly` field is a read-only reference even inside `Dispose`, because releasing it would
-  release a defensive copy. In a `readonly struct` every field is readonly, so its `Dispose` cannot
-  release a member (`RAII0008`).
+  release a defensive copy. In a `readonly ref struct` every field is readonly, so its `Dispose`
+  cannot release a member (`RAII0008`).
 * Assigning a whole disposable struct through a reference (`r = value`, `alias.Member = value`) is
-  reported as `RAII0013`; `ref` rebinding and member writes that carry no ownership are allowed.
-* `value?.Dispose()` counts as consuming the value when the receiver is an owned slot.
+  reported as `RAII0012`; `ref` rebinding and member writes that carry no ownership are allowed.
+* `RAII0006` fires when a reference is stored into a member, because the member outlives the borrow.
+  Captures and ref returns cannot produce it: a `ref struct` cannot be captured by a closure and
+  cannot be a static or class field, and a local cannot be returned by `ref`.

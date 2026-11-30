@@ -61,7 +61,7 @@
     <value>Borrow escapes its owner</value>
   </data>
   <data name="BorrowEscapes.Message" xml:space="preserve">
-    <value>Borrow of '{0}' escapes into a member, a closure or a ref return</value>
+    <value>Borrow of '{0}' escapes into a member</value>
   </data>
   <data name="BorrowEscapes.Description" xml:space="preserve">
     <value>Member variables may only hold owners, so a reference may not outlive the scope that owns the value.</value>
@@ -102,14 +102,14 @@
   <data name="MemberValueCopied.Description" xml:space="preserve">
     <value>Member variables own their resource. Copying an owning struct out of a member would duplicate ownership.</value>
   </data>
-  <data name="RefReturnSource.Title" xml:space="preserve">
-    <value>Ref return does not borrow a parameter</value>
+  <data name="BorrowedRefField.Title" xml:space="preserve">
+    <value>Ref field borrows a tracked value</value>
   </data>
-  <data name="RefReturnSource.Message" xml:space="preserve">
-    <value>Ref return of '{0}' must originate from a ref parameter or from 'this'</value>
+  <data name="BorrowedRefField.Message" xml:space="preserve">
+    <value>Ref field '{0}' cannot reference a disposable ref struct</value>
   </data>
-  <data name="RefReturnSource.Description" xml:space="preserve">
-    <value>A returned reference must borrow a reference input: a ref/in parameter or, for an instance member, its own this. A local or a static field has no owner to borrow from.</value>
+  <data name="BorrowedRefField.Description" xml:space="preserve">
+    <value>A ref field stores a borrow in a member, but a member owns what it holds. Hold the value by value in an owning ref struct, or pass a ref parameter instead.</value>
   </data>
   <data name="RefLevelUpgraded.Title" xml:space="preserve">
     <value>Reference level cannot be upgraded</value>

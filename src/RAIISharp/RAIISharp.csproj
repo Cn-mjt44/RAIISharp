@@ -12,8 +12,8 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <PackageId>RAIISharp</PackageId>
-    <Description>Rust-inspired ownership analysis for IDisposable structs.</Description>
-    <PackageTags>roslyn;analyzer;idisposable;ownership;raii;compile-time</PackageTags>
+    <Description>Rust-inspired ownership analysis for disposable ref structs.</Description>
+    <PackageTags>roslyn;analyzer;ref-struct;idisposable;ownership;raii;compile-time</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- The package is analyzer-only: the assembly ships under analyzers/ and is loaded by the
          compiler, never copied to the consumer's output. -->

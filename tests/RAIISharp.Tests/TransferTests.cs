@@ -59,7 +59,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@7",
+            "RAII0012@7",
             "RAII0008@13");
 
         [Fact]

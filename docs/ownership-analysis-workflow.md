@@ -14,9 +14,11 @@
 
 ### 跟踪对象
 
-* **只跟踪实现了 `IDisposable` 的普通结构体**（见 [OwnershipModel.cs](../src/RAIISharp/Analysis/OwnershipModel.cs)）。
-  原因：这些值是"一个资源、一个所有者"的天然载体；引用类型天然由垃圾回收管理，
-  不需要所有权规则。
+* **只跟踪暴露无参 `Dispose` 方法的 `ref struct`**（见 [OwnershipModel.cs](../src/RAIISharp/Analysis/OwnershipModel.cs)）。
+  原因：ref 结构体是栈上值类型，既不能被装箱也不能被闭包捕获，"一个资源、一个所有者"才是
+  可执行的约束；引用类型天然由垃圾回收管理，普通结构体是可自由复制的值。
+  判定依据是 `Dispose` 模式而不是 `IDisposable`（C# 13 起 ref 结构体也可以实现接口，
+  其中包括显式的 `IDisposable.Dispose`，这两种写法都会被识别）。
 * 每个被跟踪的值有且只有一个 owner；赋值转移所有权；成员只能持有 owner；
   引用构成严格的层级。`unsafe` 代码整体豁免。
 
@@ -44,12 +46,12 @@ Owner (2)  >  Ref (1)  >  ReadOnlyRef (0)
 ```
 编译器执行 DisposableOwnershipAnalyzer.AnalyzeMethodBody
 │
-├─ 步骤 0  MentionsOwnershipModel 快速过滤 → ControlFlowGraph.Create 建图
+├─ 步骤 0  ControlFlowGraph.Create 建图
 │
-└─ new OwnershipWalker(...).AnalyzeMethod(graph, body, method)      ← 方法体分析开始
+└─ new OwnershipWalker(...).AnalyzeMethod(body, method)      ← 方法体分析开始
    │
    ├─ 步骤 1  AnalyzeMethod           建立方法级上下文、注册参数槽位、生成入口状态
-   ├─ 步骤 2  语法层预处理             最后用途 / 嵌套函数体 / 捕获报告
+   ├─ 步骤 2  语法层预处理             最后用途
    ├─ 步骤 3  AnalyzeGraph            单张 CFG 的运行环境（handler、capture、两遍调度）
    │    ├─ 步骤 4  RunFixpoint        静默迭代到不动点
    │    ├─ 步骤 5  ReportGraph        在收敛状态上走第二遍并报告
@@ -63,16 +65,18 @@ Owner (2)  >  Ref (1)  >  ReadOnlyRef (0)
 
 ## 2. 步骤详解
 
-### 步骤 0 — 过滤与建图（分析器入口）
+### 步骤 0 — 建图（分析器入口）
 
-`DisposableOwnershipAnalyzer` 注册 `OperationKind.MethodBody` 操作动作，对每个方法体：
+`DisposableOwnershipAnalyzer` 注册 `OperationKind.MethodBody` 操作动作，对每个方法体调用
+`ControlFlowGraph.Create(body)`，把方法体降级成基本块 + 显式边的控制流图。
+原因：`if` / `switch` / `?:` / `&&` / `??` / `using` 全部被降级成块与边，
+分析器不必逐个理解这些语法结构，只需要描述"单个操作对一个状态做了什么"，
+分支与合流交给图结构处理。
 
-1. `MentionsOwnershipModel`：扫描方法签名与操作树，看是否出现了被跟踪的类型。
-   原因：**绝大多数方法根本不碰可释放结构体**，为它们建图是纯浪费——这是最重要的性能闸门。
-2. `ControlFlowGraph.Create(body)`：把方法体降级成基本块 + 显式边的控制流图。
-   原因：`if` / `switch` / `?:` / `&&` / `??` / `using` 全部被降级成块与边，
-   分析器不必逐个理解这些语法结构，只需要描述"单个操作对一个状态做了什么"，
-   分支与合流交给图结构处理。
+除方法体之外，`DisposableOwnershipAnalyzer` 还注册了一个**字段符号动作** `AnalyzeField`：
+`ref` / `ref readonly` 字段如果借用被跟踪的 ref struct，就报告 `BorrowedRefField`（`RAII0013`）。
+原因：成员只能持有它自己的值，借用不能存进成员。C# 目前用 `CS9050` 禁止 `ref` 字段引用 ref 结构体，
+因此这条规则是防御性的；它不涉及控制流图，与 walker 的状态机彼此独立。
 
 图的三个关键性质（决定了后面所有设计）：
 
@@ -96,22 +100,14 @@ Owner (2)  >  Ref (1)  >  ReadOnlyRef (0)
    原因：进入方法时 owner 手里确实有资源，这样"从头到尾没被消费的 owner"才能在
    方法出口被判定为泄漏；`out` 参数进入时还没有值，不能凭空要求释放。
 
-### 步骤 2 — 语法层预处理（`CollectLastUses` / `CollectFunctionBodies` / `ReportCaptures`）
+### 步骤 2 — 语法层预处理（`CollectLastUses`）
 
-这三件事都在**遍历 CFG 之前**完成，因为它们是关于整个方法体的语法事实：
+它在**遍历 CFG 之前**完成，因为它是对整个方法体的语法事实：
 
 * **步骤 2a `CollectLastUses`**：记录每个局部变量/参数的最后一次语法使用位置。
   原因：借用的活跃度用"借用者的最后一次使用"来近似——借用结束后 owner 立刻恢复
   可写，而不是等到作用域结束。在**操作树**上收集而不是在 CFG 上，是因为 CFG 把很多
   语法结构降级掉了，只有操作树保留每个构造的原始位置。
-* **步骤 2b `CollectFunctionBodies`**：把每个 lambda / 局部函数的符号映射到其声明
-  （body + 整个声明的 span，含参数）。原因：CFG 只暴露 lambda 的符号、按区域列出
-  局部函数，不给函数体；要知道闭包体捕获了哪个槽，必须回到操作树。
-* **步骤 2c `ReportCaptures`**：扫描每个嵌套函数体，凡是读取了**外层方法**声明的
-  可释放符号，就记为捕获并立即报 `BorrowEscapes`。
-  原因：被捕获的 owner 实际由捕获产生的隐藏成员持有，必须先标记出来，
-  后续泄漏检查（步骤 7）会跳过它们——否则同一个值会同时被报"逃逸"和"泄漏"两次。
-
 ### 步骤 3 — 单张图的分析容器（`AnalyzeGraph`）
 
 对每一张 CFG（方法体本身，或步骤 6 中的每个闭包），先保存外层上下文、装入本图的
@@ -181,12 +177,12 @@ while pending 非空 且 预算未耗尽:
 * lambda：扫描图中所有 `IFlowAnonymousFunctionOperation`，取各自子图。
 * `AnalyzeClosure` 以**全新状态**（`new OwnershipState()`）分析子图，并调整上下文：
   结构体成员里的闭包把 `_thisLevel` 降为 `ReadOnlyRef`（结构体成员不能捕获 `this`），
-  `_returnsLevel` 重置为 `Owner`。原因：闭包是隐藏成员，不继承外层的控制流状态；
-  它捕获的值的逃逸问题已经在步骤 2c 报告过了，这里只关心闭包体自身的正确性。
+  `_returnsLevel` 重置为 `Owner`。原因：闭包是隐藏成员，不继承外层的控制流状态，
+  这里只关心闭包体自身的正确性。
 
 ### 步骤 7 — 泄漏汇总（`ReportLeaks`）
 
-* `CheckSlot` 跳过：已捕获的符号（步骤 2c 已报逃逸）、已移动的槽位。
+* `CheckSlot` 跳过已移动的槽位。
 * `RecordLeak` 按"最强证据"归并：任一路径上确定泄漏 → 整体为确定。
 * 最终每个槽位**只发一条**诊断（`ResourceLeak` 或 `PossibleResourceLeak`），
   位置在变量声明处。原因：泄漏证据可能来自多条路径/多个出口，
@@ -201,14 +197,14 @@ while pending 非空 且 预算未耗尽:
 | `ResourceLeak` | 确定泄漏 | 步骤 5/7 |
 | `PossibleResourceLeak` | 可能泄漏 | 步骤 5/7 |
 | `DoubleDispose` | 重复释放 | `Consume` |
-| `BorrowEscapes` | 借用逃逸（赋值给成员 / 被闭包捕获） | `AnalyzeAssignment` / `ReportCaptures` |
+| `BorrowEscapes` | 借用逃逸到成员 | `AnalyzeAssignment` |
 | `BorrowConflict` | 与存活借用冲突 | `BindRef` / `MoveValue` / `Consume` / `CheckRead` |
 | `BorrowedValueConsumed` | 消费了借用值 | `MoveValue` / `Consume` / `HandleOutArgument` |
 | `OwnerOverwritten` | 覆盖了未释放的 owner | `Overwrite` |
-| `MemberValueCopied` | 从成员复制出可释放结构体 | `MoveValue` |
-| `RefReturnSource` | ref 返回的源不是引用输入 | `CheckRefReturn` |
+| `MemberValueCopied` | 从成员复制出被跟踪的值 | `MoveValue` |
 | `RefLevelUpgraded` | 弱引用当强引用用 | `BindRef` / `EnforceArgumentLevel` / `AnalyzeFieldTarget` |
 | `WholeValueCopied` | 整值拷贝进只读/引用目标 | `RejectsWholeValueCopied` |
+| `BorrowedRefField` | `ref` 字段借用了被跟踪的值 | `AnalyzeField`（字段符号动作） |
 
 所有诊断经由唯一出口 `Report` 发出，它做两件事：**`unsafe` 豁免**（文档化的逃生舱）
 与**按 `id@位置:参数` 去重**（同一错误可能被多条路径触达）。
@@ -394,9 +390,10 @@ bb7  Exit    preds=[3]
 *本项目*：`CollectHandlerEntries` 先向上找到 `TryAndCatch`，再取它的 `Try` 子区域；
 不动点里 try 首块把"进入 try 时的状态"播种给 handler。
 
-**P5 — `using` 的隐式 `Dispose` 绑定到接口方法。**
-降级后调用的是 `System.IDisposable.Dispose`，不是结构体自己的 `Dispose`；
-`OwnershipModel.IsDisposeMethod` 只认跟踪类型的成员，会漏掉它。
+**P5 — `using` 的隐式 `Dispose` 绑定到接口方法或模式方法。**
+对实现了接口的 ref 结构体，降级后调用的是 `System.IDisposable.Dispose`，不是它自己的
+`Dispose`；对纯模式释放（pattern-based）的 ref 结构体，调用的则是它自己的 `Dispose`。
+`OwnershipModel.IsDisposeMethod` 只认跟踪类型的成员，会漏掉前一种情况。
 *若忽视*：`using` 完全不被当作消费 → 泄漏误报。
 *本项目*：`IsDisposeCall` 在方法名是 `Dispose` 时再看**接收者**的类型/槽位是否被跟踪。
 
@@ -415,7 +412,7 @@ catch 变量是 `CatchDeclaration`）。
 
 **P8 — 表达式体可能同时出现在 `Operations` 和 `BranchValue`。**
 `void M() => target = ref replacement;` 这类成员，同一操作会在两处各出现一次。
-*若忽视*：同一个表达式被分析两次 → 同一位置重复诊断（实测 `RAII0013`/`RAII0008` 各报两条）。
+*若忽视*：同一个表达式被分析两次 → 同一位置重复诊断（实测 `RAII0012`/`RAII0008` 各报两条）。
 *本项目*：`WalkBlock` 用 `ReferenceEquals(operation, block.BranchValue)` 去重。
 
 **P9 — `foreach` 的元素赋值不是"新 owner"。**
@@ -440,7 +437,7 @@ lambda / 局部函数的操作已经有父级，`Create` 会抛
 `ArgumentException("给定操作具有一个非 null 父级")`。
 *若忽视*：只要方法里有 lambda，整个分析方法就会以 `AD0001` 失败。
 *本项目*：只用 `graph.GetAnonymousFunctionControlFlowGraph(...)` /
-`graph.GetLocalFunctionControlFlowGraph(...)`；捕获信息另从操作树取（步骤 2b）。
+`graph.GetLocalFunctionControlFlowGraph(...)`，无需回到操作树取函数体。
 
 ### 5.5 想自己看一张图时
 

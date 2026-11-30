@@ -10,10 +10,10 @@ using RAIISharp.Diagnostics;
 namespace RAIISharp
 {
     /// <summary>
-    /// Rust-style ownership analysis of plain structs that implement <see cref="System.IDisposable"/>.
+    /// Rust-style ownership analysis of <c>ref struct</c>s that expose a parameterless <c>Dispose</c> method.
     /// </summary>
     /// <remarks>
-    /// Every method body is inspected, wherever it lives, because a disposable struct can be created,
+    /// Every method body is inspected, wherever it lives, because an owned ref struct can be created,
     /// borrowed, moved and consumed from any method. Only symbols of that value type are tracked,
     /// and the state is propagated along the control flow graph of the body.
     /// </remarks>
@@ -33,9 +33,9 @@ namespace RAIISharp
                 OwnershipRules.BorrowedValueConsumed,
                 OwnershipRules.OwnerOverwritten,
                 OwnershipRules.MemberValueCopied,
-                OwnershipRules.RefReturnSource,
                 OwnershipRules.RefLevelUpgraded,
-                OwnershipRules.WholeValueCopied);
+                OwnershipRules.WholeValueCopied,
+                OwnershipRules.BorrowedRefField);
 
         /// <inheritdoc />
         public override void Initialize(AnalysisContext context)
@@ -43,13 +43,13 @@ namespace RAIISharp
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
             context.RegisterOperationAction(AnalyzeMethodBody, OperationKind.MethodBody);
+            context.RegisterSymbolAction(AnalyzeField, SymbolKind.Field);
         }
 
-        // ── 步骤 0：过滤 + 建图（所有权分析的入口）。──────────────────────────────────
-        // 原因：绝大多数方法体根本不碰可释放结构体，先用 MentionsOwnershipModel 挡掉，
-        //       才不会为它们白白建图；建图本身则把 if/switch/?:/&&/??/using 全部降级成
-        //       块与边，OwnershipWalker 只需描述"单个操作对一个状态做了什么"，
-        //       分支与合流交给图结构处理。流程总览见 docs/ownership-analysis-workflow.md。
+        // ── 步骤 0：建图（所有权分析的入口）。────────────────────────────────────────
+        // 原因：建图把 if/switch/?:/&&/??/using 全部降级成块与边，OwnershipWalker 只需描述
+        //       "单个操作对一个状态做了什么"，分支与合流交给图结构处理。
+        //       流程总览见 docs/ownership-analysis-workflow.md。
         // CFG 事实：Create 只接受"根操作"（方法体 / 构造体 / 块……）。lambda 与局部函数的体已经
         //       有父级，不能再用 Create 建图，必须走图自带的子图工厂（见 walker 步骤 6 / 文档 P12）。
         private static void AnalyzeMethodBody(OperationAnalysisContext context)
@@ -58,64 +58,25 @@ namespace RAIISharp
             {
                 return;
             }
-
-            // Building a graph for a body that cannot reach a tracked value is wasted work, and most
-            // bodies never touch one.
-            if (!MentionsOwnershipModel(method, body))
-            {
-                return;
-            }
-
-            var graph = ControlFlowGraph.Create(body, context.CancellationToken);
-            
-            if (graph is null)
-            {
-                return;
-            }
             var walker = new OwnershipWalker(context.ReportDiagnostic);
-            walker.AnalyzeMethod(graph, body, method);
+            walker.AnalyzeMethod(body, method);
         }
 
-        /// <summary>Whether a body can reach a value the ownership model tracks.</summary>
-        /// <remarks>
-        /// The signature decides for parameters, which own their value even when the body is empty, and
-        /// every operation type decides for the rest: a reference, a field access or a conversion to a
-        /// disposable struct carries that type.
-        /// </remarks>
-        private static bool MentionsOwnershipModel(IMethodSymbol method, IMethodBodyOperation body)
+        // ── 字段声明：ref / ref readonly 字段不能借用被跟踪的值。──────────────────────
+        // 原因：ref 字段把借用永久存进成员，而成员的生命周期不受被借用所有者的约束；
+        //       成员只能"拥有"它持有的值，借用必须留在参数或局部变量的作用域里。
+        // 说明：ref 字段本来只允许出现在 ref struct 中，因此这里不需要再看容器类型。
+        private static void AnalyzeField(SymbolAnalysisContext context)
         {
-
-            if(!method.IsStatic && OwnershipModel.IsOwnershipModelType(method.ContainingType))
+            if (context.Symbol is not IFieldSymbol field
+                || field.RefKind == RefKind.None
+                || !OwnershipModel.IsOwnershipModelType(field.Type))
             {
-                return true;
+                return;
             }
 
-            foreach (var parameter in method.Parameters)
-            {
-                if (OwnershipModel.IsOwnershipModelType(parameter.Type))
-                {
-                    return true;
-                }
-            }
-
-            var pending = new Stack<IOperation>();
-            pending.Push(body);
-
-            while (pending.Count > 0)
-            {
-                var current = pending.Pop();
-                if (OwnershipModel.IsOwnershipModelType(current.Type))
-                {
-                    return true;
-                }
-
-                foreach (var child in current.ChildOperations)
-                {
-                    pending.Push(child);
-                }
-            }
-
-            return false;
+            var location = field.Locations.Length > 0 ? field.Locations[0] : Location.None;
+            context.ReportDiagnostic(Diagnostic.Create(OwnershipRules.BorrowedRefField, location, field.Name));
         }
     }
 }

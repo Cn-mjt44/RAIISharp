@@ -161,7 +161,7 @@ namespace RAIISharp.Tests
             """
             using Helpers;
 
-            struct C : System.IDisposable
+            ref struct C : System.IDisposable
             { public void Dispose() { }
                 private SD _field;
 
@@ -172,7 +172,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0013@10");
+            "RAII0012@10");
 
         [Fact]
         public Task GuardClauseThatThrowsLeaksTheOwner() => Verify.DiagnosticsAsync(
