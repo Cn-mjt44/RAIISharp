@@ -111,6 +111,15 @@
   <data name="BorrowedRefField.Description" xml:space="preserve">
     <value>ref 字段把借用存进了成员，而成员只能持有它自己的值。请改为在持有型 ref 结构体中按值持有该成员，或改用 ref 参数传递。</value>
   </data>
+  <data name="OwnedValueOutsideTry.Title" xml:space="preserve">
+    <value>持有值在 try 块之外被使用</value>
+  </data>
+  <data name="OwnedValueOutsideTry.Message" xml:space="preserve">
+    <value>持有值 '{0}' 在 try 块之外被使用，该 try 的 finally 应释放它</value>
+  </data>
+  <data name="OwnedValueOutsideTry.Description" xml:space="preserve">
+    <value>值被获取之后，每一次使用都必须位于 finally 中释放它的 try 块内，否则异常会导致资源泄漏。若要把值带出方法，请返回它或按值传入其他方法。</value>
+  </data>
   <data name="RefLevelUpgraded.Title" xml:space="preserve">
     <value>引用级别不能提升</value>
   </data>

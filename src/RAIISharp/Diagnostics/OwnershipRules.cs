@@ -44,6 +44,9 @@ namespace RAIISharp.Diagnostics
 
         /// <summary>A ref field borrows a tracked value, so the member would outlive the owner.</summary>
         public const string BorrowedRefField = "RAII0013";
+
+        /// <summary>An owned value is used outside a try block whose finally releases it.</summary>
+        public const string OwnedValueOutsideTry = "RAII0014";
     }
 
     /// <summary>
@@ -92,6 +95,9 @@ namespace RAIISharp.Diagnostics
 
         internal static readonly DiagnosticDescriptor BorrowedRefField =
             Create(OwnershipDiagnosticIds.BorrowedRefField, "BorrowedRefField", DiagnosticSeverity.Warning);
+
+        internal static readonly DiagnosticDescriptor OwnedValueOutsideTry =
+            Create(OwnershipDiagnosticIds.OwnedValueOutsideTry, "OwnedValueOutsideTry", DiagnosticSeverity.Warning);
 
         private static DiagnosticDescriptor Create(string id, string key, DiagnosticSeverity severity) =>
             new DiagnosticDescriptor(

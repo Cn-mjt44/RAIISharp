@@ -111,6 +111,15 @@
   <data name="BorrowedRefField.Description" xml:space="preserve">
     <value>A ref field stores a borrow in a member, but a member owns what it holds. Hold the value by value in an owning ref struct, or pass a ref parameter instead.</value>
   </data>
+  <data name="OwnedValueOutsideTry.Title" xml:space="preserve">
+    <value>Owned value used outside a try block</value>
+  </data>
+  <data name="OwnedValueOutsideTry.Message" xml:space="preserve">
+    <value>Owned value '{0}' is used outside a try block whose finally releases it</value>
+  </data>
+  <data name="OwnedValueOutsideTry.Description" xml:space="preserve">
+    <value>Once a value is acquired, every use must happen inside a try block whose finally disposes it, so that an exception cannot leak the resource. Return the value or pass it by value to move it out of the method instead.</value>
+  </data>
   <data name="RefLevelUpgraded.Title" xml:space="preserve">
     <value>Reference level cannot be upgraded</value>
   </data>

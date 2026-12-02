@@ -11,16 +11,15 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(ref SD d)
                 {
-                    var d = new SD();
                     ref SD r = ref d;
                     d.Dispose();
                     r.Use();
                 }
             }
             """,
-            "RAII0007@9");
+            "RAII0007@8");
 
         [Fact]
         public Task ReadOnlyBorrowAllowsReadsAndEndsAtLastUse() => Verify.DiagnosticsAsync(
@@ -29,9 +28,8 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(ref SD d)
                 {
-                    var d = new SD();
                     ref readonly SD r = ref d;
                     d.Use();
                     r.Use();
@@ -47,9 +45,8 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(ref SD d)
                 {
-                    var d = new SD();
                     ref SD first = ref d;
                     ref SD second = ref d;
                     first.Use();
@@ -58,7 +55,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0007@9");
+            "RAII0007@8");
 
         [Fact]
         public Task DisposingThroughAMutableReferenceConsumesTheOwner() => Verify.DiagnosticsAsync(
@@ -67,9 +64,8 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(ref SD d)
                 {
-                    var d = new SD();
                     ref SD r = ref d;
                     r.Dispose();
                 }
@@ -83,15 +79,14 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(in SD d)
                 {
-                    var d = new SD();
                     ref readonly SD r = ref d;
                     r.Dispose();
                 }
             }
             """,
-            "RAII0008@9");
+            "RAII0008@8");
 
         // A reference stored into a member escapes: the member outlives the borrow.
         [Fact]
@@ -150,7 +145,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@10");
+            "RAII0014@11");
 
         // A parameter of a nested function belongs to that function, so disposing it is not a capture
         // of an owned value of the method around it.
@@ -167,8 +162,14 @@ namespace RAIISharp.Tests
 
                     void Consume(SD argument)
                     {
-                        argument.Use();
-                        argument.Dispose();
+                        try
+                        {
+                            argument.Use();
+                        }
+                        finally
+                        {
+                            argument.Dispose();
+                        }
                     }
                 }
             }

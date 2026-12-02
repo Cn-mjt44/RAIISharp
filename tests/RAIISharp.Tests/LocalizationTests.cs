@@ -22,7 +22,6 @@ namespace RAIISharp.Tests
                 void M()
                 {
                     var value = new SD();
-                    value.Use();
                 }
             }
             """;

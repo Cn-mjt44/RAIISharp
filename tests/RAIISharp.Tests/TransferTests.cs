@@ -104,9 +104,15 @@ namespace RAIISharp.Tests
                 void Call()
                 {
                     var value = new SD();
-                    Inspect(in value);
-                    Inspect(ref value);
-                    value.Dispose();
+                    try
+                    {
+                        Inspect(in value);
+                        Inspect(ref value);
+                    }
+                    finally
+                    {
+                        value.Dispose();
+                    }
                 }
             }
             """);

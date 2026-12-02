@@ -35,7 +35,8 @@ namespace RAIISharp
                 OwnershipRules.MemberValueCopied,
                 OwnershipRules.RefLevelUpgraded,
                 OwnershipRules.WholeValueCopied,
-                OwnershipRules.BorrowedRefField);
+                OwnershipRules.BorrowedRefField,
+                OwnershipRules.OwnedValueOutsideTry);
 
         /// <inheritdoc />
         public override void Initialize(AnalysisContext context)

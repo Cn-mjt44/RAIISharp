@@ -16,10 +16,16 @@ namespace RAIISharp.Tests
                 void M()
                 {
                     var value = new SD();
-                    ref SD reference = ref value;
-                    ref readonly SD readOnly = ref reference;
-                    readOnly.Use();
-                    value.Dispose();
+                    try
+                    {
+                        ref SD reference = ref value;
+                        ref readonly SD readOnly = ref reference;
+                        readOnly.Use();
+                    }
+                    finally
+                    {
+                        value.Dispose();
+                    }
                 }
             }
             """);
@@ -39,9 +45,15 @@ namespace RAIISharp.Tests
                 void M()
                 {
                     var value = new SD();
-                    Mut(ref value);
-                    Read(in value);
-                    value.Dispose();
+                    try
+                    {
+                        Mut(ref value);
+                        Read(in value);
+                    }
+                    finally
+                    {
+                        value.Dispose();
+                    }
                 }
             }
             """);
@@ -83,9 +95,9 @@ namespace RAIISharp.Tests
             }
             """);
 
-        // Principle 4: an owner leaving its scope must be disposed unless it was moved.
+        // Principle 4: an owner must be used inside the try whose finally releases it, unless it is moved.
         [Fact]
-        public Task Principle4_OwnerLeavingScopeWithoutDisposeLeaks() => Verify.DiagnosticsAsync(
+        public Task Principle4_OwnerUsedWithoutAReleasingTryIsRejected() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -98,7 +110,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@7");
+            "RAII0014@8");
 
         [Fact]
         public Task Principle4_MovedOwnerDoesNotNeedADispose() => Verify.DiagnosticsAsync(
@@ -138,16 +150,14 @@ namespace RAIISharp.Tests
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
+                void M(ref SD value)
                 {
-                    var value = new SD();
                     ref SD alias = ref value;
                     alias = new SD();
-                    value.Dispose();
                 }
             }
             """,
-            "RAII0012@9");
+            "RAII0012@8");
 
         [Fact]
         public Task Principle5_WholeAssignmentToThisIsRejected() => Verify.DiagnosticsAsync(
@@ -175,11 +185,17 @@ namespace RAIISharp.Tests
                 {
                     var first = new SD();
                     var second = new SD();
-                    ref SD current = ref first;
-                    current = ref second;
-                    current.Use();
-                    first.Dispose();
-                    second.Dispose();
+                    try
+                    {
+                        ref SD current = ref first;
+                        current = ref second;
+                        current.Use();
+                    }
+                    finally
+                    {
+                        first.Dispose();
+                        second.Dispose();
+                    }
                 }
             }
             """);
@@ -464,8 +480,8 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@7",
-            "RAII0003@16");
+            "RAII0014@8",
+            "RAII0014@17");
 
         [Fact]
         public Task Principle9_InterfaceStaticMemberIsAnalyzed() => Verify.DiagnosticsAsync(
@@ -481,7 +497,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@7");
+            "RAII0014@8");
 
         [Fact]
         public Task Principle9_BorrowsAreCheckedInAClassMethod() => Verify.DiagnosticsAsync(
@@ -490,16 +506,15 @@ namespace RAIISharp.Tests
 
             class Consumer
             {
-                public void Conflict()
+                public void Conflict(ref SD value)
                 {
-                    var value = new SD();
                     ref SD alias = ref value;
                     value.Dispose();
                     alias.Use();
                 }
             }
             """,
-            "RAII0007@9");
+            "RAII0007@8");
 
         [Fact]
         public Task Principle9_ARefStructCannotCopyAMemberOut() => Verify.DiagnosticsAsync(
@@ -572,7 +587,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@31");
+            "RAII0014@32");
 
         // The pattern is the contract; a ref struct may implement IDisposable explicitly since C# 13.
         [Fact]
@@ -594,7 +609,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@12");
+            "RAII0014@13");
 
         // The classic dispose pattern takes a bool, so it is not the parameterless method `using` binds to.
         [Fact]

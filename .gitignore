@@ -67,10 +67,4 @@ BenchmarkDotNet.Artifacts/
 *.vsp
 *.vspx
 
-# ---------------------------------------------------------------------------
-# RoslynCGFLearn scratch output (written next to the current directory when it runs)
-# ---------------------------------------------------------------------------
-output*.xml
-output*.json
-cfg_*.xml
-cfg_*.json
+

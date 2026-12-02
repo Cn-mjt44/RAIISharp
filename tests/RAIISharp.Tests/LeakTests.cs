@@ -4,8 +4,9 @@ namespace RAIISharp.Tests
 {
     public sealed class LeakTests
     {
+        // A value that is used has to be used inside the try whose finally releases it.
         [Fact]
-        public Task ReportsLeakWhenOwnerIsNeverDisposed() => Verify.DiagnosticsAsync(
+        public Task ReportsUseOutsideAReleasingTry() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -15,6 +16,22 @@ namespace RAIISharp.Tests
                 {
                     var d = new SD();
                     d.Use();
+                }
+            }
+            """,
+            "RAII0014@8");
+
+        // A value that is never used and never released is still a leak, reported at its declaration.
+        [Fact]
+        public Task ReportsLeakWhenOwnerIsNeverUsedOrDisposed() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                void M()
+                {
+                    var d = new SD();
                 }
             }
             """,
@@ -139,7 +156,7 @@ namespace RAIISharp.Tests
             """);
 
         [Fact]
-        public Task ReportsLeakOfOwnerDeclaredInNestedBlock() => Verify.DiagnosticsAsync(
+        public Task ReportsUseOutsideAReleasingTryInANestedBlock() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -154,7 +171,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@8");
+            "RAII0014@9");
 
         [Fact]
         public Task StoringAnOwnerIntoAFieldThroughAReferenceIsRejected() => Verify.DiagnosticsAsync(

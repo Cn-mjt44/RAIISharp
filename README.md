@@ -21,9 +21,11 @@ through a reference) is rejected instead of being tracked.
    already rejects most upgrades at compile time; the model keeps the ordering explicit.
 3. **A `ref` return must borrow something that outlives the call.** The returned reference has to
    come from a `ref`/`in` parameter or from `this`, and C# additionally enforces the scope rule.
-4. **An owner leaving its scope must be disposed unless it was moved.** Every owned local,
-   by-value parameter and `using` resource has to reach `Dispose()` or be transferred before the
-   scope ends, on every exit path.
+4. **An owner is used only inside the try whose finally releases it.** Once a value is acquired,
+   every read of it has to sit inside a `try` block paired with a `finally` that unconditionally
+   disposes it, so no exception can skip the release. A value that is released directly is allowed
+   only when it is never used at all, and a value handed to someone else (returned, passed by value)
+   is governed by that receiver instead.
 5. **A reference is never assigned as a whole.** `ref` locals, `ref`/`in` parameters and `this` are
    references: they can only be rebound with `ref` (`r = ref other`) or have their members assigned.
    Assigning a member that itself holds a disposable struct is rejected too, because that member
@@ -60,7 +62,10 @@ through a reference) is rejected instead of being tracked.
 | `a.Field = b;` | Allowed when `a` is an owner. Rejected (`RAII0012`) when `a` is only a reference and `Field` holds a tracked value. |
 | `var x = a.F;` | **Rejected** (`RAII0010`): an owning value cannot be copied out of a member. |
 | `x.Dispose()` | Consumes the value. Needs reference level or higher. |
-| `using` / `using var` | Consumes the owner at the end of the scope, on every exit path. |
+| `using` / `using var` | Consumes the owner at the end of the scope, on every exit path. It lowers to the `try`/`finally` the model requires. |
+| `try { use } finally { d.Dispose(); }` | The only shape in which an owned value may be used (`RAII0014` otherwise). |
+| `try { use } catch { }` then `d.Dispose()` | **Rejected** (`RAII0014`): a catch does not run on the success path, so the release can be skipped. |
+| `finally { if (c) d.Dispose(); }` | **Rejected** (`RAII0014`): a conditional release leaves a path that leaks. |
 | `return x;` | Moves `x` to the caller. |
 | `M(out x)` | Transfers ownership: the previous value of `x` is dropped and `x` receives a new owner. |
 | `void M(S value)` | **Transfer in.** The call site moves the argument and the callee must consume `value`. |
@@ -114,10 +119,16 @@ write, so doing it any earlier conflicts with the borrow:
 
 ```csharp
 var frame = new Frame(0);
-ref readonly Frame view = ref frame;
-frame.Render();   // reading the owner is allowed while a read-only borrow is live
-view.Render();
-frame.Dispose();  // and disposing is allowed once the alias has been used for the last time
+try
+{
+    ref readonly Frame view = ref frame;
+    frame.Render();   // reading the owner is allowed while a read-only borrow is live
+    view.Render();
+}
+finally
+{
+    frame.Dispose();  // and disposing is allowed once the alias has been used for the last time
+}
 
 var other = new Frame(1);
 ref readonly Frame pending = ref other;
@@ -158,14 +169,24 @@ callee owes no dispose and the caller does.
 // Owner slot in the callee; the caller becomes responsible for the value.
 void Create(out Frame frame) => frame = new Frame(0);
 
-// `out var` declares a fresh owner, which then owes a dispose like any other local.
+// `out var` declares a fresh owner, which then owes the releasing try like any other local.
 Create(out var frame);
-frame.Render();
-frame.Dispose();
+try
+{
+    frame.Render();
+}
+finally
+{
+    frame.Dispose();
+}
 
-// Rejected (RAII0003): an owner produced by `out` still leaks when it is never disposed.
+// Rejected (RAII0014): using a produced value outside the try that releases it.
+Create(out var misused);
+misused.Render();
+misused.Dispose();
+
+// Rejected (RAII0003): an owner produced by `out` still leaks when it is never used or disposed.
 Create(out var leaked);
-leaked.Render();
 ```
 
 Naming an existing slot overwrites whatever it held, so the callee drops that value. Disposing it
@@ -192,7 +213,7 @@ A by-value parameter is owner storage too, but it already owns the argument it w
 refilling it through `out` is the same `RAII0009` overwrite as a local.
 
 The usual `Try…` shape needs no special handling: the caller owns only when the method reports
-success, and disposing the produced value is an ordinary owner obligation.
+success, and the produced value then follows the try rule like any other owner.
 
 ```csharp
 bool TryCreate(int id, out Frame frame)
@@ -203,8 +224,14 @@ bool TryCreate(int id, out Frame frame)
 
 if (TryCreate(2, out var frame))
 {
-    frame.Render();
-    frame.Dispose();
+    try
+    {
+        frame.Render();
+    }
+    finally
+    {
+        frame.Dispose();
+    }
 }
 ```
 
@@ -214,7 +241,7 @@ if (TryCreate(2, out var frame))
 | --- | --- | --- |
 | `RAII0001` | Warning | Owned value used after move |
 | `RAII0002` | Info | Owned value possibly used after move |
-| `RAII0003` | Warning | Owned value leaks |
+| `RAII0003` | Warning | Owned value leaks (never used and never released) |
 | `RAII0004` | Info | Owned value may leak on some path |
 | `RAII0005` | Warning | Owned value disposed more than once |
 | `RAII0006` | Warning | Borrow escapes into a member |
@@ -225,6 +252,7 @@ if (TryCreate(2, out var frame))
 | `RAII0011` | Warning | Reference level cannot be upgraded |
 | `RAII0012` | Warning | Whole disposable value assigned through a reference |
 | `RAII0013` | Warning | Ref field borrows a tracked value |
+| `RAII0014` | Warning | Owned value used outside a try that releases it |
 
 ## Localization
 
@@ -385,6 +413,13 @@ two-pass fixpoint — is explained in [docs/ownership-analysis-workflow.md](docs
   cannot release a member (`RAII0008`).
 * Assigning a whole disposable struct through a reference (`r = value`, `alias.Member = value`) is
   reported as `RAII0012`; `ref` rebinding and member writes that carry no ownership are allowed.
+* The try rule is checked per read: the block holding the read must sit inside a `Try` region whose
+  paired `Finally` disposes the value on every path through it. A catch, a `lock` body, a filter and
+  the finally region itself are not such a try. Moves are exempt because the destination takes over
+  the obligation, and so are values that leave the method (returned, passed by value, or written to an
+  `out` parameter).
+* A value that is read anywhere is reported at its use sites, so the leak rule stays quiet for it; the
+  leak rule only fires for a value that is never read and never released.
 * `RAII0006` fires when a reference is stored into a member, because the member outlives the borrow.
   Captures and ref returns cannot produce it: a `ref struct` cannot be captured by a closure and
   cannot be a static or class field, and a local cannot be returned by `ref`.

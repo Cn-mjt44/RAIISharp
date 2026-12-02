@@ -21,8 +21,9 @@ namespace RAIISharp.Sample
     }
 
     /// <summary>
-    /// `this` is an input parameter: a reference inside an ordinary member, a read-only reference
-    /// inside a `readonly` member, and the owner inside a constructor.
+    /// After a value is acquired, every use has to sit inside the try whose finally releases it, so
+    /// that an exception can never skip the release. `using` is the shortest way to write that: the
+    /// compiler lowers it to exactly such a try/finally.
     /// </summary>
     internal ref struct Canvas
     {
@@ -72,18 +73,25 @@ namespace RAIISharp.Sample
 
         public void Dispose() => Current.Dispose();
 
-        // An `in` parameter is a read-only reference: it may be read and does not take ownership.
+        // An `in` parameter is a read-only reference: it may be read and does not take ownership, so
+        // the callee owes no try. The caller keeps owning the value.
         public static void Read(in Frame frame) => frame.Render();
 
         // `ref readonly` is the same level as `in`.
         public static void ReadRefReadOnly(ref readonly Frame frame) => frame.Render();
 
-        // An owner may be passed where a read-only reference is expected and keeps ownership.
+        // The caller owns the value, so it is the caller that wraps the reads in the releasing try.
         public static void ReadOwned()
         {
             var frame = new Frame(10);
-            Read(in frame);
-            frame.Dispose();
+            try
+            {
+                Read(in frame);
+            }
+            finally
+            {
+                frame.Dispose();
+            }
         }
 
         // Forwarding a read-only reference to another read-only parameter changes no ownership.
@@ -104,10 +112,16 @@ namespace RAIISharp.Sample
         public void ReadWhileBorrowed()
         {
             var frame = new Frame(11);
-            ref readonly Frame view = ref frame;
-            frame.Render();
-            view.Render();
-            frame.Dispose();
+            try
+            {
+                ref readonly Frame view = ref frame;
+                frame.Render();
+                view.Render();
+            }
+            finally
+            {
+                frame.Dispose();
+            }
         }
 
         // A read-only reference is rebound with `ref`; no ownership changes hands.
@@ -115,18 +129,24 @@ namespace RAIISharp.Sample
         {
             var first = new Frame(12);
             var second = new Frame(13);
-            ref readonly Frame view = ref first;
-            view.Render();
-            view = ref second;
-            view.Render();
-            first.Dispose();
-            second.Dispose();
+            try
+            {
+                ref readonly Frame view = ref first;
+                view.Render();
+                view = ref second;
+                view.Render();
+            }
+            finally
+            {
+                first.Dispose();
+                second.Dispose();
+            }
         }
 
         // Disposing is a write, so the owner cannot be disposed while a read-only borrow is live.
-        public void DisposeWhileBorrowed()
+        // The parameter is a reference, so this body owes no try of its own.
+        public static void DisposeWhileBorrowed(ref Frame frame)
         {
-            var frame = new Frame(14);
             ref readonly Frame view = ref frame;
             frame.Dispose(); // RAII0007
             view.Render();
@@ -190,27 +210,40 @@ namespace RAIISharp.Sample
         // Inside the callee the parameter is an owner slot; the value it writes belongs to the caller.
         public static void Create(out Frame frame) => frame = new Frame(20);
 
-        // `out var` declares a fresh owner at the call site, which then owes a dispose.
+        // `out var` declares a fresh owner at the call site, which then owes the releasing try.
         public static void CreateAndConsume()
         {
             Create(out var frame);
-            frame.Render();
-            frame.Dispose();
+            try
+            {
+                frame.Render();
+            }
+            finally
+            {
+                frame.Dispose();
+            }
         }
 
-        // Rejected: a value produced by `out` leaks like any other owner when it is never disposed.
-        public static void CreateAndLeak()
+        // Rejected: a value produced by `out` is used outside the try that releases it.
+        public static void CreateAndMisuse()
         {
             Create(out var frame);
-            frame.Render(); // RAII0003
+            frame.Render(); // RAII0014
+            frame.Dispose();
         }
 
         // Rejected: the callee drops the value the slot still held, without disposing it first.
         public static void CreateOverExistingOwner()
         {
             var frame = new Frame(21);
-            Create(out frame); // RAII0009
-            frame.Dispose();
+            try
+            {
+                Create(out frame); // RAII0009
+            }
+            finally
+            {
+                frame.Dispose();
+            }
         }
 
         // `out` needs an owner slot, so a member reached through `this` cannot receive it.
@@ -230,8 +263,14 @@ namespace RAIISharp.Sample
         {
             if (TryCreate(22, out var frame))
             {
-                frame.Render();
-                frame.Dispose();
+                try
+                {
+                    frame.Render();
+                }
+                finally
+                {
+                    frame.Dispose();
+                }
             }
         }
     }
@@ -246,10 +285,12 @@ namespace RAIISharp.Sample
             frame.Dispose(); // RAII0005: disposed more than once
         }
 
-        public void Leak()
+        // The rule this repository adds: a use outside the try whose finally releases the value.
+        public void UseOutsideTry()
         {
             var frame = new Frame(2);
-            frame.Render(); // RAII0003: never disposed
+            frame.Render(); // RAII0014: the release can be skipped by an exception
+            frame.Dispose();
         }
 
         public void UseAfterMove()
@@ -269,9 +310,8 @@ namespace RAIISharp.Sample
 
         private void Consume(Frame frame) => frame.Dispose();
 
-        public void BorrowConflict()
+        public void BorrowConflict(ref Frame frame)
         {
-            var frame = new Frame(5);
             ref var reference = ref frame;
             frame.Dispose(); // RAII0007: owned value is borrowed
             reference.Render();
@@ -279,79 +319,98 @@ namespace RAIISharp.Sample
 
         public void CopyOutOfMember()
         {
-            var canvas = new Canvas { Current = new Frame(6) };
-            var copy = canvas.Current; // RAII0010: owning value copied out of a member
-            copy.Render();
-            canvas.Dispose();
+            var canvas = new Canvas(new Frame(6));
+            try
+            {
+                var copy = canvas.Current; // RAII0010: owning value copied out of a member
+                copy.Dispose();
+            }
+            finally
+            {
+                canvas.Dispose();
+            }
         }
 
-        public void WholeAssignmentThroughAReference()
+        public void WholeAssignmentThroughAReference(ref Frame frame)
         {
-            var frame = new Frame(7);
             ref var reference = ref frame;
             reference = new Frame(8); // RAII0012: a whole value is a copy
-            reference.Render();
-            frame.Dispose();
         }
     }
 
     /// <summary>
-    /// Every method body is analyzed, including this entry point: the ref struct it creates is an
-    /// owner and has to be disposed, while the values it only passes around stay untracked.
+    /// Every method body is analyzed, including this entry point. It only calls the compliant members,
+    /// because the violating ones already report on their own.
     /// </summary>
     internal static class Program
     {
         private static void Main()
         {
-            var demos = new Demos();
-            demos.DoubleDispose();
-            demos.Leak();
-            demos.UseAfterMove();
-            demos.PassByValue();
-            demos.BorrowConflict();
-            demos.CopyOutOfMember();
-            demos.WholeAssignmentThroughAReference();
-
             var canvas = new Canvas(new Frame(9));
-            canvas.Render();
-            canvas.Dispose();
+            try
+            {
+                canvas.Render();
+            }
+            finally
+            {
+                canvas.Dispose();
+            }
 
             var resetting = new ResettableFrame { Current = new Frame(19) };
-            resetting.Reset();
-            resetting.Dispose();
+            try
+            {
+                resetting.Reset();
+            }
+            finally
+            {
+                resetting.Dispose();
+            }
 
             var inspector = new FrameInspector(new Frame(10), new Frame(11));
-            inspector.ReadWhileBorrowed();
-            inspector.RebindReadOnly();
-            inspector.DisposeWhileBorrowed();
-            inspector.ReadMember();
-            inspector.ReadPinned();
-            inspector.ConsumePinned();
-            inspector.Dispose();
+            try
+            {
+                inspector.ReadWhileBorrowed();
+                inspector.RebindReadOnly();
+                inspector.ReadMember();
+                inspector.ReadPinned();
+            }
+            finally
+            {
+                inspector.Dispose();
+            }
 
             var inspected = new Frame(12);
-            FrameInspector.Read(in inspected);
-            FrameInspector.ReadRefReadOnly(in inspected);
-            FrameInspector.Forward(in inspected);
-            FrameInspector.Identity(in inspected).Render();
+            try
+            {
+                FrameInspector.Read(in inspected);
+                FrameInspector.ReadRefReadOnly(in inspected);
+                FrameInspector.Forward(in inspected);
+                FrameInspector.Identity(in inspected).Render();
+            }
+            finally
+            {
+                inspected.Dispose();
+            }
+
             FrameInspector.ReadOwned();
-            inspected.Dispose();
 
-            FrameInspector.ConsumeReadOnly(new Frame(14));
-            FrameInspector.MoveReadOnly(new Frame(15));
-
-            var readOnly = new ReadOnlyFrame(new Frame(16));
-            readOnly.Render();
-            readOnly.Dispose();
+            using (var readOnly = new ReadOnlyFrame(new Frame(16)))
+            {
+                readOnly.Render();
+            }
 
             FrameFactory.CreateAndConsume();
-            FrameFactory.CreateAndLeak();
-            FrameFactory.CreateOverExistingOwner();
             FrameFactory.TryPattern();
 
             var factory = new FrameFactory(17);
-            factory.CreateIntoMember();
-            factory.Dispose();
+            try
+            {
+                factory.CreateIntoMember();
+            }
+            finally
+            {
+                factory.Dispose();
+            }
 
             Console.WriteLine("done");
         }

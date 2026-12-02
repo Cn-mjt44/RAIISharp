@@ -48,7 +48,7 @@ namespace RAIISharp.Tests
             """);
 
         [Fact]
-        public Task EmptyFinallyStillLeaks() => Verify.DiagnosticsAsync(
+        public Task EmptyFinallyDoesNotReleaseTheOwner() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -67,7 +67,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0003@7");
+            "RAII0014@10");
 
         [Fact]
         public Task ThrowingInsideFinallyDoesNotLoop() => Verify.DiagnosticsAsync(
@@ -114,8 +114,8 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0004@7",
-            "RAII0002@15");
+            "RAII0002@15",
+            "RAII0014@15");
 
         [Fact]
         public Task DisposeInCatchIsPossibleDoubleDispose() => Verify.DiagnosticsAsync(
@@ -141,6 +141,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
+            "RAII0014@11",
             "RAII0002@18");
 
         // A filtered handler has no predecessor in the graph either: it starts from the state the
@@ -171,12 +172,14 @@ namespace RAIISharp.Tests
                 }
             }
             """,
+            "RAII0014@13",
+            "RAII0014@15",
             "RAII0002@20");
 
-        // A `lock` is a synthesized try/finally whose finally releases the monitor. Leaving it must
-        // count as a normal completion, not as an exit that abandons the owner.
+        // A `lock` is a synthesized try/finally whose finally releases the monitor, not the owner, so
+        // the body is still outside a releasing try. Leaving it must not be mistaken for a leak either.
         [Fact]
-        public Task LockDoesNotAbandonTheOwner() => Verify.DiagnosticsAsync(
+        public Task LockIsNotAReleasingTry() => Verify.DiagnosticsAsync(
             """
             using Helpers;
 
@@ -196,7 +199,8 @@ namespace RAIISharp.Tests
                     d.Dispose();
                 }
             }
-            """);
+            """,
+            "RAII0014@13");
 
         // The `using` inside the finally region owes its own dispose, and that region runs when the
         // outer one does.
@@ -225,7 +229,8 @@ namespace RAIISharp.Tests
                     d.Dispose();
                 }
             }
-            """);
+            """,
+            "RAII0014@12");
 
         [Fact]
         public Task NestedFinallyDisposesBothOwners() => Verify.DiagnosticsAsync(
@@ -303,8 +308,14 @@ namespace RAIISharp.Tests
                     for (var i = 0; i < 2; i++)
                     {
                         var d = new SD();
-                        d.Use();
-                        d.Dispose();
+                        try
+                        {
+                            d.Use();
+                        }
+                        finally
+                        {
+                            d.Dispose();
+                        }
                     }
                 }
             }
@@ -335,7 +346,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0004@9",
-            "RAII0002@17");
+            "RAII0002@17",
+            "RAII0014@17");
     }
 }

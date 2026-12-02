@@ -15,3 +15,4 @@ RAII0010 | RAIISharp.Ownership | Warning | Owning value copied out of a member
 RAII0011 | RAIISharp.Ownership | Warning | Reference level cannot be upgraded
 RAII0012 | RAIISharp.Ownership | Warning | Disposable value copied through a reference
 RAII0013 | RAIISharp.Ownership | Warning | Ref field borrows a tracked value
+RAII0014 | RAIISharp.Ownership | Warning | Owned value used outside a releasing try

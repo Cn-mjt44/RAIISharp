@@ -65,6 +65,10 @@ namespace RAIISharp.Analysis
         private readonly Dictionary<ISymbol, SlotInfo> _slots = new Dictionary<ISymbol, SlotInfo>(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, int> _lastUse = new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, bool> _leaks = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _escaped = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _usedSlots = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ControlFlowRegion, HashSet<ISymbol>> _finallyReleases =
+            new Dictionary<ControlFlowRegion, HashSet<ISymbol>>();
         private readonly Dictionary<SyntaxTree, List<TextSpan>> _unsafeSpans = new Dictionary<SyntaxTree, List<TextSpan>>();
         private readonly HashSet<string> _reported = new HashSet<string>(StringComparer.Ordinal);
 
@@ -80,6 +84,8 @@ namespace RAIISharp.Analysis
 
         private bool _silent;
         private bool _branchValueHandled;
+        private BasicBlock? _currentBlock;
+        private int _transferDepth;
 
         public OwnershipWalker(Action<Diagnostic> report)
         {
@@ -134,10 +140,52 @@ namespace RAIISharp.Analysis
             if (bodyOperation is not null)
             {
                 CollectLastUses(bodyOperation);
+                CollectEscapes(bodyOperation);
             }
 
             AnalyzeGraph(graph, entry);
             ReportLeaks();
+        }
+
+        // ── 步骤 2b：记录"会离开方法"的值。────────────────────────────────────────────
+        // 原因：被移交出去的值由调用方负责释放，因此不再要求它出现在 try/finally 里。
+        //       移交有三种形态：按值返回、把值按值传给别的方法（所有权随之转移）、写入 out 参数
+        //       由调用方接收（后者按参数声明判断，不必在此收集）。
+        /// <summary>Records the values the method hands to its caller or another method.</summary>
+        /// <remarks>
+        /// A nested function is analyzed as a body of its own, so its own returns and arguments are
+        /// not collected here: the values of this body are what the try rule can see.
+        /// </remarks>
+        private void CollectEscapes(IOperation operation)
+        {
+            if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation)
+            {
+                return;
+            }
+
+            if (_returnsLevel == RefLevel.Owner && operation is IReturnOperation { ReturnedValue: { } returned })
+            {
+                Remember(returned);
+            }
+            else if (operation is IArgumentOperation argument
+                && (argument.Parameter?.RefKind ?? RefKind.None) == RefKind.None)
+            {
+                Remember(argument.Value);
+            }
+
+            foreach (var child in operation.ChildOperations)
+            {
+                CollectEscapes(child);
+            }
+
+            void Remember(IOperation value)
+            {
+                var slot = GetSlotRoot(value);
+                if (slot is not null)
+                {
+                    _escaped.Add(slot);
+                }
+            }
         }
 
         // `this` is an input parameter like any other: in a struct it is a reference by default and a
@@ -702,6 +750,16 @@ namespace RAIISharp.Analysis
                     AnalyzeFieldRead(fieldReference, ref state);
                     return;
 
+                // A flow capture stores the value in the temporary a lowered conditional, coalesce,
+                // initializer or `using` reads it back from. Capturing is a move into that temporary, not
+                // a use, so it is analysed as a transfer source; the read-back is where a use shows up.
+
+                // CFG 事实：`using (d)` 把 d 捕获进临时变量，再由 finally 里的 Dispose 读回，
+                // 捕获本身不是"使用"，否则 using 会被误报（文档 P5）。
+                case IFlowCaptureOperation capture:
+                    AnalyzeTransferSource(capture.Value, ref state);
+                    return;
+
                 // A flow capture is the temporary a lowered conditional, coalesce or initializer reads
                 // its value back from, so a capture reference is a read of the slot it captured. The
                 // captured expression itself is analyzed where it is captured.
@@ -719,7 +777,7 @@ namespace RAIISharp.Analysis
                 case IReturnOperation returnOperation when returnOperation.Kind == OperationKind.YieldReturn:
                     if (returnOperation.ReturnedValue is not null)
                     {
-                        Analyze(returnOperation.ReturnedValue, ref state);
+                        AnalyzeTransferSource(returnOperation.ReturnedValue, ref state);
                         MoveValue(returnOperation.ReturnedValue, returnOperation.ReturnedValue.Syntax.GetLocation(), ref state);
                     }
 
@@ -784,7 +842,7 @@ namespace RAIISharp.Analysis
                 return;
             }
 
-            Analyze(value, ref state);
+            AnalyzeTransferSource(value, ref state);
             MoveValue(value, value.Syntax.GetLocation(), ref state);
 
             if (!info.IsOwnershipModelType || !TakesOwnership(value, state))
@@ -890,7 +948,7 @@ namespace RAIISharp.Analysis
                 return;
             }
 
-            Analyze(assignment.Value, ref state);
+            AnalyzeTransferSource(assignment.Value, ref state);
 
             if (RejectsWholeValueCopied(assignment, ref state))
             {
@@ -1177,7 +1235,7 @@ namespace RAIISharp.Analysis
             switch (refKind)
             {
                 case RefKind.Out:
-                    Analyze(argument.Value, ref state);
+                    AnalyzeTransferSource(argument.Value, ref state);
                     HandleOutArgument(argument, ref state);
                     return;
 
@@ -1194,7 +1252,7 @@ namespace RAIISharp.Analysis
 
                 default:
                     // No modifier means the callee takes ownership of the argument.
-                    Analyze(argument.Value, ref state);
+                    AnalyzeTransferSource(argument.Value, ref state);
                     MoveValue(argument.Value, argument.Value.Syntax.GetLocation(), ref state);
                     return;
             }
@@ -1276,7 +1334,7 @@ namespace RAIISharp.Analysis
         /// </remarks>
         private void AnalyzeReturnValue(IOperation value, ref OwnershipState state)
         {
-            Analyze(value, ref state);
+            AnalyzeTransferSource(value, ref state);
 
             if (_returnsLevel == RefLevel.Owner)
             {
@@ -1480,17 +1538,258 @@ namespace RAIISharp.Analysis
 
             if (!state.Slots.TryGetValue(root, out var status))
             {
+                RequireReleasingTry(symbol, location);
                 return;
             }
 
             if (status.Moved == MoveStatus.Moved)
             {
                 Report(OwnershipRules.UseAfterMove, location, info.Name);
+                return;
             }
-            else if (status.Moved == MoveStatus.MaybeMoved)
+
+            if (status.Moved == MoveStatus.MaybeMoved)
             {
                 Report(OwnershipRules.PossibleUseAfterMove, location, info.Name);
             }
+
+            RequireReleasingTry(symbol, location);
+        }
+
+        // ── try/finally 约束：持有值的每一次使用都必须在"会释放它的 try"内。──────────────
+        // 原因：释放写在 try 之后的普通语句里时，任何异常都会跳过释放，资源就漏了。把使用
+        //       放进 try、把释放放进配对的 finally，才在每条异常路径上都成立。
+        // 豁免：值被移交出方法（返回、按值传参、写入 out 参数）时由调用方负责，不再要求 try；
+        //       只做 Dispose 而从不读取的值也不需要 try（不存在"被跳过的使用"）。
+        /// <summary>Requires a read of an owned value to sit inside a try that releases it.</summary>
+        /// <remarks>
+        /// Only owner-level locals and parameters are constrained: a field is owned by the instance,
+        /// which outlives the method, and a reference never owns what it points at. The set of values
+        /// with at least one read is remembered so the leak rule stays silent for them and reports at
+        /// the use site instead.
+        /// </remarks>
+        private void RequireReleasingTry(ISymbol symbol, Location location)
+        {
+            var root = ResolveRoot(symbol);
+            if (!_slots.TryGetValue(root, out var info) || !info.IsOwnershipModelType || info.IsField)
+            {
+                return;
+            }
+
+            if (info.Level != RefLevel.Owner)
+            {
+                return;
+            }
+
+            // Unsafe code is exempt everywhere, so a use inside it neither reports nor suppresses the
+            // leak rule: the value is still unowned as far as the safe code around it is concerned.
+            if (_transferDepth > 0 || IsMovedOut(root) || IsInUnsafeContext(location))
+            {
+                return;
+            }
+
+            _usedSlots.Add(root);
+            if (IsInsideReleasingTry(root))
+            {
+                return;
+            }
+
+            Report(OwnershipRules.OwnedValueOutsideTry, location, info.Name);
+        }
+
+        /// <summary>Analyzes the source of a transfer, which hands the obligation to the destination.</summary>
+        /// <remarks>
+        /// A move is not a use: the destination takes over the obligation to release the value, and the
+        /// source can no longer be disposed, so requiring a releasing try around the move itself would be
+        /// unsatisfiable. Reads nested in the moved expression are covered by the same reasoning.
+        /// </remarks>
+        private void AnalyzeTransferSource(IOperation value, ref OwnershipState state)
+        {
+            _transferDepth++;
+            try
+            {
+                Analyze(value, ref state);
+            }
+            finally
+            {
+                _transferDepth--;
+            }
+        }
+
+        /// <summary>Whether the value leaves the method instead of being released here.</summary>
+        private bool IsMovedOut(ISymbol root)
+        {
+            if (_escaped.Contains(root))
+            {
+                return true;
+            }
+
+            // An `out` parameter exists to hand a value to the caller, so whatever it holds is theirs.
+            return root is IParameterSymbol parameter && parameter.RefKind == RefKind.Out;
+        }
+
+        /// <summary>Whether the current block sits inside a try whose finally releases the value.</summary>
+        private bool IsInsideReleasingTry(ISymbol root)
+        {
+            if (_currentBlock is null)
+            {
+                return false;
+            }
+
+            // CFG 事实：try 体所在的块，其 EnclosingRegion 链上是 Try → TryAndFinally；配对的
+            // Finally 是 TryAndFinally 的兄弟区域，不会出现在这条链上，所以从 Try 反过来找。
+            for (var region = _currentBlock.EnclosingRegion; region is not null; region = region.EnclosingRegion)
+            {
+                if (region.Kind != ControlFlowRegionKind.Try)
+                {
+                    continue;
+                }
+
+                var enclosing = region.EnclosingRegion;
+                if (enclosing is null || enclosing.Kind != ControlFlowRegionKind.TryAndFinally)
+                {
+                    continue;
+                }
+
+                var finallyRegion = FindNestedRegion(enclosing, ControlFlowRegionKind.Finally);
+                if (finallyRegion is not null && FinallyReleases(finallyRegion, root))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether a finally region releases the value on every path through it.</summary>
+        /// <remarks>
+        /// The region is a detached subgraph, so it is inspected statically: walk it from its first
+        /// block, stop at every block that disposes the value, and check that no path reaches an exit
+        /// without passing one. A conditional dispose therefore does not count as a release.
+        /// </remarks>
+        private bool FinallyReleases(ControlFlowRegion finallyRegion, ISymbol root)
+        {
+            if (!_finallyReleases.TryGetValue(finallyRegion, out var released))
+            {
+                released = CollectFinallyReleases(finallyRegion);
+                _finallyReleases.Add(finallyRegion, released);
+            }
+
+            return released.Contains(root);
+        }
+
+        private HashSet<ISymbol> CollectFinallyReleases(ControlFlowRegion finallyRegion)
+        {
+            var disposers = new Dictionary<int, HashSet<ISymbol>>();
+            var candidates = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+
+            foreach (var block in _graph.Blocks)
+            {
+                if (!IsInRegion(block, finallyRegion))
+                {
+                    continue;
+                }
+
+                foreach (var operation in block.Operations)
+                {
+                    // CFG 事实：块里的语句包成 ExpressionStatement，Dispose 调用是它内部的那个操作。
+                    var invocation = operation is IExpressionStatementOperation statement
+                        ? statement.Operation as IInvocationOperation
+                        : operation as IInvocationOperation;
+
+                    if (invocation is null || !IsDisposeCall(invocation))
+                    {
+                        continue;
+                    }
+
+                    var slot = GetSlotRoot(invocation.Instance);
+                    if (slot is null)
+                    {
+                        continue;
+                    }
+
+                    var disposed = ResolveRoot(slot);
+                    candidates.Add(disposed);
+
+                    if (!disposers.TryGetValue(block.Ordinal, out var set))
+                    {
+                        set = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                        disposers.Add(block.Ordinal, set);
+                    }
+
+                    set.Add(disposed);
+                }
+            }
+
+            var released = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var candidate in candidates)
+            {
+                if (AllPathsDispose(finallyRegion, disposers, candidate))
+                {
+                    released.Add(candidate);
+                }
+            }
+
+            return released;
+        }
+
+        private bool AllPathsDispose(ControlFlowRegion finallyRegion, Dictionary<int, HashSet<ISymbol>> disposers, ISymbol slot)
+        {
+            var visited = new HashSet<int>();
+            var pending = new Stack<int>();
+            pending.Push(finallyRegion.FirstBlockOrdinal);
+
+            while (pending.Count > 0)
+            {
+                var ordinal = pending.Pop();
+                if (!visited.Add(ordinal))
+                {
+                    continue;
+                }
+
+                if (disposers.TryGetValue(ordinal, out var set) && set.Contains(slot))
+                {
+                    continue;
+                }
+
+                foreach (var branch in Branches(_graph.Blocks[ordinal]))
+                {
+                    if (branch.Destination is null || !IsInRegion(branch.Destination, finallyRegion))
+                    {
+                        return false;
+                    }
+
+                    pending.Push(branch.Destination.Ordinal);
+                }
+            }
+
+            return true;
+        }
+
+        private static IEnumerable<ControlFlowBranch> Branches(BasicBlock block)
+        {
+            if (block.FallThroughSuccessor is { } fallThrough)
+            {
+                yield return fallThrough;
+            }
+
+            if (block.ConditionalSuccessor is { } conditional)
+            {
+                yield return conditional;
+            }
+        }
+
+        private static bool IsInRegion(BasicBlock block, ControlFlowRegion region)
+        {
+            for (var current = block.EnclosingRegion; current is not null; current = current.EnclosingRegion)
+            {
+                if (ReferenceEquals(current, region))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Analyzes reading a field.</summary>
@@ -1954,6 +2253,13 @@ namespace RAIISharp.Analysis
                 return;
             }
 
+            // A value that was read is blamed at its use sites instead: the try rule already reported
+            // the use that could skip the release, so a second "leak" at the declaration is noise.
+            if (_usedSlots.Contains(ResolveRoot(slot)))
+            {
+                return;
+            }
+
             RecordLeak(slot, status.Moved == MoveStatus.Owned && status.Disposed == MoveStatus.Owned);
         }
 
@@ -2128,6 +2434,7 @@ namespace RAIISharp.Analysis
         /// </remarks>
         private void WalkBlock(BasicBlock block, ref OwnershipState state)
         {
+            _currentBlock = block;
             _branchValueHandled = false;
             foreach (var operation in block.Operations)
             {

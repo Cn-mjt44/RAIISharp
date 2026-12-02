@@ -1,7 +1,7 @@
 ﻿// See https://aka.ms/new-console-template for more information
 
-using System.Xml;
-using System.Xml.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -11,6 +11,7 @@ var source = """
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Demo;
@@ -189,10 +190,12 @@ public static class Loops
 
     public static int GotoLabel(int value)
     {
+    retry:;
         if (value < 0) { goto negative; }
         return value;
     negative:
-        return -value;
+        value = -value;
+        goto retry;
     }
 
     public static int ForeachArray(int[] values)
@@ -444,6 +447,301 @@ public static class Objects
 }
 
 // ---------------------------------------------------------------------------
+// Member references, arrays and ranges
+// ---------------------------------------------------------------------------
+
+public sealed class Target
+{
+    public int Field;
+
+    public int Property { get; set; }
+
+    public event Action? Changed;
+
+    public int Method() => 0;
+
+    public void Raise() => Changed?.Invoke();
+}
+
+public static class References
+{
+    public static int FieldReference(Target target)
+    {
+        var result = target.Field;
+        return result;
+    }
+
+    public static int PropertyReference(Target target)
+    {
+        var result = target.Property;
+        return result;
+    }
+
+    public static int MethodReference(Target target)
+    {
+        Func<int> bound = target.Method;
+        var result = bound();
+        return result;
+    }
+
+    public static int EventReference(Target target)
+    {
+        Action handler = () => { };
+        target.Changed += handler;
+        return 0;
+    }
+
+    public static int ArrayElementReference(int[] values)
+    {
+        var result = values[0];
+        return result;
+    }
+
+    public static int ImplicitIndexerReference(List<int> values)
+    {
+        var result = values[^1];
+        return result;
+    }
+
+    public static int[] RangeSlice(int[] values)
+    {
+        var result = values[1..^1];
+        return result;
+    }
+
+    public static int[] ArrayCreation()
+    {
+        var result = new int[3];
+        return result;
+    }
+
+    public static int[] ArrayInitializer()
+    {
+        var result = new[] { 1, 2, 3 };
+        return result;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Patterns: each one is its own pattern operation
+// ---------------------------------------------------------------------------
+
+public static class Patterns
+{
+    public static bool IsType(object value)
+    {
+        var result = value is string;
+        return result;
+    }
+
+    public static bool IsNull(object? value)
+    {
+        var result = value is null;
+        return result;
+    }
+
+    public static bool DeclarationPattern(object value)
+    {
+        var result = value is int number;
+        return result;
+    }
+
+    public static bool ConstantPattern(object value)
+    {
+        var result = value is 5;
+        return result;
+    }
+
+    public static bool RelationalPattern(int value)
+    {
+        var result = value is > 5;
+        return result;
+    }
+
+    public static bool NegatedPattern(int value)
+    {
+        var result = value is not 5;
+        return result;
+    }
+
+    public static bool BinaryPattern(int value)
+    {
+        var result = value is > 0 and < 5;
+        return result;
+    }
+
+    public static bool RecursivePattern(object value)
+    {
+        var result = value is string { Length: > 0 };
+        return result;
+    }
+
+    public static bool DiscardPattern(object value)
+    {
+        var result = value is var _;
+        return result;
+    }
+
+    public static bool ListPattern(int[] values)
+    {
+        var result = values is [1, .., 5];
+        return result;
+    }
+
+    public static int Discard(int value)
+    {
+        _ = value + 1;
+        return value;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Values: anonymous objects, generics, tuples, interpolation, typeof, UTF-8
+// ---------------------------------------------------------------------------
+
+public static class Values
+{
+    public static int AnonymousObjectCreation(int value)
+    {
+        var result = new { value, Doubled = value * 2 };
+        return result.Doubled;
+    }
+
+    public static T TypeParameterObjectCreation<T>() where T : new()
+    {
+        var result = new T();
+        return result;
+    }
+
+    public static bool TupleBinary((int, int) left, (int, int) right)
+    {
+        var result = left == right;
+        return result;
+    }
+
+    public static string InterpolatedString(int value)
+    {
+        var result = $"value {value,5:F2}";
+        return result;
+    }
+
+    public static ReadOnlySpan<byte> Utf8String()
+    {
+        var result = "abc"u8;
+        return result;
+    }
+
+    public static Type TypeOf()
+    {
+        var result = typeof(int);
+        return result;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// unsafe: address-of, sizeof, function pointer, inline array
+// ---------------------------------------------------------------------------
+
+[InlineArray(4)]
+public struct Quad
+{
+    private int _element0;
+}
+
+public static unsafe class Unsafe
+{
+    public static int AddressOf(int value)
+    {
+        var local = value;
+        int* pointer = &local;
+        var result = *pointer;
+        return result;
+    }
+
+    public static int SizeOf()
+    {
+        var result = sizeof(int);
+        return result;
+    }
+
+    public static int FunctionPointer(int value)
+    {
+        delegate*<int, int> pointer = &Twice;
+        var result = pointer(value);
+        return result;
+
+        static int Twice(int input) => input * 2;
+    }
+
+    public static int InlineArrayAccess()
+    {
+        var buffer = new Quad();
+        buffer[0] = 1;
+        var result = buffer[0];
+        return result;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// dynamic
+// ---------------------------------------------------------------------------
+
+public static class Dynamics
+{
+    public static int DynamicInvocation(dynamic target)
+    {
+        var result = target.Method();
+        return result;
+    }
+
+    public static int DynamicIndexerAccess(dynamic target)
+    {
+        var result = target[0];
+        return result;
+    }
+
+    public static void DynamicMemberReference(dynamic target)
+    {
+        target.Field = 1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Query translation and a caught exception
+// ---------------------------------------------------------------------------
+
+public static class Queries
+{
+    public static int TranslatedQuery(List<int> values)
+    {
+        var query = from value in values where value > 0 select value;
+        var result = 0;
+        foreach (var item in query) { result += item; }
+        return result;
+    }
+}
+
+public static class Exceptions
+{
+    public static int CaughtException()
+    {
+        try { return 1; }
+        catch (Exception ex) { return ex.Message.Length; }
+    }
+
+    // A throwing arm is the only place a None operation shows up in a CFG.
+    public static int ThrowArm(int value)
+    {
+        var result = value switch
+        {
+            0 => 1,
+            _ => throw new ArgumentException(),
+        };
+        return result;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // async
 // ---------------------------------------------------------------------------
 
@@ -570,60 +868,44 @@ public sealed class Members
 """;
 var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 var tree = CSharpSyntaxTree.ParseText(source, parseOptions, path: "Test.cs");
-var assemblies = new[]
-{
-    MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(IDisposable).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(IAsyncDisposable).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(Console).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(Task).Assembly.Location),
-    MetadataReference.CreateFromFile(typeof(ValueTask).Assembly.Location),
-};
+// The whole shared framework. A hand-picked subset leaves types such as decimal, Span<T> or
+// System.Linq.Expressions unresolved, which silently turns sample code into invalid operations
+// and hides the CFGs it should have produced.
+var assemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+    .Split(Path.PathSeparator)
+    .Select(path => MetadataReference.CreateFromFile(path))
+    .ToArray();
 var compilation = CSharpCompilation.Create("MyCompilation",
-    syntaxTrees: new[] { tree }, references: assemblies);
+    syntaxTrees: new[] { tree },
+    references: assemblies,
+    // Unsafe is needed for address-of, sizeof, function pointers and inline arrays in the sample.
+    options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+foreach(var diagnostic in compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error))
+{
+    Console.WriteLine($"sample error {diagnostic.Id}: {diagnostic.GetMessage()}");
+}
 SemanticModel model = compilation.GetSemanticModel(tree);
 
 var operationInterfaces = typeof(IOperation).Assembly.GetTypes()
     .Where(interfaceType => interfaceType.IsInterface
         && typeof(IOperation).IsAssignableFrom(interfaceType))
-    .ToArray();
+    .Select(x=>new KeyValuePair<Type, bool>(x, false))
+    .ToDictionary();
 
-IEnumerable<Type> GetDirectBaseInterfaces(Type interfaceType)
+var jsonOptions = new JsonSerializerOptions
 {
-    var inheritedInterfaces = interfaceType.GetInterfaces();
-    return inheritedInterfaces.Where(candidate =>
-        !inheritedInterfaces.Any(other => other != candidate && candidate.IsAssignableFrom(other)));
-}
-
-XElement BuildInterfaceTree(Type interfaceType)
-{
-    return new XElement("interface",
-        new XAttribute("name", interfaceType.Name),
-        operationInterfaces
-            .Where(candidate => candidate != interfaceType && GetDirectBaseInterfaces(candidate).Contains(interfaceType))
-            .OrderBy(candidate => candidate.Name, StringComparer.Ordinal)
-            .Select(BuildInterfaceTree));
-}
-
-var xmlSettings = new XmlWriterSettings
-{
-    Indent = true,
-    IndentChars = "  ",
-    NewLineChars = "\n",
-    // Source text keeps its own newlines; Indent still puts one element per line.
-    NewLineHandling = NewLineHandling.None,
+    WriteIndented = true,
+    // Keep source text readable instead of escaping it into \u003C style sequences.
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
 };
 
-void WriteXml(string path, XElement root)
+// Every string is newline-checked: a multi-line string becomes an array with one element per line,
+// so "ABC\nEFG" is written as ["ABC", "EFG"]. A single-line string stays a plain string.
+static object Lines(string text)
 {
-    using var writer = XmlWriter.Create(path, xmlSettings);
-    root.Save(writer);
+    string[] lines = text.ReplaceLineEndings("\n").Split('\n');
+    return lines.Length == 1 ? lines[0] : lines;
 }
-
-var operationTreePath = Path.GetFullPath("./output_IOperationTree.xml");
-WriteXml(operationTreePath, new XElement("interfaces", BuildInterfaceTree(typeof(IOperation))));
-Console.WriteLine($"write to{operationTreePath}");
 
 // foreach (var statement in tree.GetRoot().DescendantNodes().OfType<StatementSyntax>())
 // {
@@ -635,38 +917,25 @@ Console.WriteLine($"write to{operationTreePath}");
 //     Console.WriteLine(cfg.Blocks);
 // }
 
-XElement BuildSyntaxNode(SyntaxNode node)
+Dictionary<string, object?> BuildSyntaxNode(SyntaxNode node)
 {
-    var result = new XElement("syntax", new XAttribute("type", node.GetType().Name));
+    var result = new Dictionary<string, object?>
+    {
+        ["type"] = Lines(node.GetType().Name),
+    };
     if(node is MethodDeclarationSyntax method)
     {
-        result.Add(new XAttribute("symbol", method.Identifier.Text));
+        result["symbol"] = Lines(method.Identifier.Text);
     }
-    result.Add(node.ChildNodes().Select(BuildSyntaxNode));
+    result["child"] = node.ChildNodes().Select(BuildSyntaxNode).ToList();
     return result;
 }
 
-var syntaxTreePath = Path.GetFullPath("./output_syntax.xml");
-WriteXml(syntaxTreePath, BuildSyntaxNode(tree.GetRoot()));
+var syntaxTreePath = Path.GetFullPath("./output_syntax.json");
+File.WriteAllText(syntaxTreePath, JsonSerializer.Serialize(BuildSyntaxNode(tree.GetRoot()), jsonOptions));
 Console.WriteLine($"write to{syntaxTreePath}");
 
-// CDATA writes the text verbatim instead of escaping it into &lt;, &gt; and &amp;.
-// One section cannot contain "]]>", so split there and keep the pieces adjacent.
-static IEnumerable<XNode> Literal(string text, bool surround = false)
-{
-    if(surround)
-        text = $"\n{text}\n";
-    int start = 0;
-    int index;
-    while((index = text.IndexOf("]]>", start, StringComparison.Ordinal)) >= 0)
-    {
-        yield return new XCData(text[start..(index + 2)]);
-        start = index + 2;
-    }
-    yield return new XCData(text[start..]);
-}
-
-XElement BuildOperation(ControlFlowGraph cfg, IOperation operation)
+Dictionary<string, object?> BuildOperation(ControlFlowGraph cfg, IOperation operation)
 {
     string info = operation.Kind.ToString();
     if(operation.ConstantValue.HasValue)
@@ -675,88 +944,112 @@ XElement BuildOperation(ControlFlowGraph cfg, IOperation operation)
     }
     if(operation.Type != null)
     {
-        info += $"[{operation.Type.ContainingNamespace}.{operation.Type}]";
+        info += $" -> {operation.Type.ContainingNamespace}.{operation.Type}";
     }
-    var result = new XElement("operation", new XElement("info", info));
+    var result = new Dictionary<string, object?>
+    {
+        ["info"] = Lines(info),
+    };
     // Synthesized by the CFG lowering: `src` is the construct it came from, not an operation you can point at.
     if(operation.IsImplicit)
     {
-        result.Add(new XAttribute("implicit", true));
+        result["implicit"] = true;
     }
-    // Element content, not an attribute: XML attribute values normalize newlines into spaces.
     if(operation is IFlowAnonymousFunctionOperation anonymous)
     {
-        result.Add(BuildCfgRegion(cfg.GetAnonymousFunctionControlFlowGraph(anonymous)));
+        result["anonymous_function"] = BuildCfgRegion(cfg.GetAnonymousFunctionControlFlowGraph(anonymous));
     }
     else
     {
-        result.Add(new XElement("src", operation.Syntax.ToFullString()));
+        result["src"] = Lines(operation.Syntax.ToFullString());
     }
-    result.Add(new XElement("child", operation.ChildOperations.Select(x => BuildOperation(cfg, x))));
+    result["child"] = operation.ChildOperations.Select(x => BuildOperation(cfg, x)).ToList();
+    var types = operation.GetType().GetInterfaces();
+    foreach(var type in types)
+    {
+        if(operationInterfaces.ContainsKey(type))
+        {
+            operationInterfaces[type] = true;
+        }
+    }
     return result;
 }
 
-XElement? BuildCfgBranch(string name, ControlFlowBranch? branch)
+Dictionary<string, object?>? BuildCfgBranch(ControlFlowGraph cfg, ControlFlowBranch? branch)
 {
     if(branch == null) return null;
-    return new XElement(name,
-        new XAttribute("semantics", branch.Semantics.ToString()),
-        new XAttribute("hash", branch.GetHashCode()),
-        new XAttribute("destination", branch.Destination?.GetHashCode() ?? 0));
+    int index = branch.Destination != null ? cfg.Blocks.IndexOf(branch.Destination) : -1;
+    return new Dictionary<string, object?>
+    {
+        ["semantics"] = Lines(branch.Semantics.ToString()),
+        ["hash"] = branch.GetHashCode(),
+        ["destination"] = index >= 0 ? $"block[{index}]" : null,
+    };
 }
 
-XElement BuildCfgBlock(ControlFlowGraph cfg, BasicBlock block)
+Dictionary<string, object?> BuildCfgBlock(ControlFlowGraph cfg, BasicBlock block)
 {
-    return new XElement("block",
-        new XAttribute("id", $"block_{block.Ordinal}"),
-        new XAttribute("kind", block.Kind.ToString()),
-        new XAttribute("hash", block.GetHashCode()),
-        BuildCfgBranch("conditional", block.ConditionalSuccessor),
-        BuildCfgBranch("fall_through", block.FallThroughSuccessor),
-        new XElement("operations", block.Operations.Select(x => BuildOperation(cfg, x))));
+    var result = new Dictionary<string, object?>
+    {
+        ["kind"] = Lines(block.Kind.ToString()),
+        ["condition_kind"] = Lines(block.ConditionKind.ToString()),
+        ["hash"] = block.GetHashCode(),
+        ["conditional"] = BuildCfgBranch(cfg, block.ConditionalSuccessor),
+        ["fall_through"] = BuildCfgBranch(cfg, block.FallThroughSuccessor),
+        ["operations"] = block.Operations.Select(x => BuildOperation(cfg, x)).ToList(),
+    };
+    if(block.BranchValue != null)
+    {
+        result["branch_value"] = BuildOperation(cfg, block.BranchValue);
+    }
+    return result;
 }
 
-XElement BuildCfgRegion(ControlFlowGraph cfg, ControlFlowRegion? region = null, HashSet<int>? printedBlock = null)
+Dictionary<string, object?> BuildCfgRegion(ControlFlowGraph cfg, ControlFlowRegion? region = null)
 {
     region ??= cfg.Root;
-    printedBlock ??= new HashSet<int>();
-    var locals = new XElement("locals");
+    var locals = new Dictionary<string, object?>(StringComparer.Ordinal);
     var anonymousIndex = 0;
     foreach(var local in region.Locals)
     {
         // Lowered constructs (foreach/using/deconstruction) introduce synthetic locals without a name.
         string name = local.Name ?? $"anonymous{anonymousIndex++}";
         string type = local.RefKind > RefKind.None ? (local.RefKind.ToString() + " ") : "";
-        // Child elements, not attributes: an attribute value would escape '<' and '>' of generic types.
-        locals.Add(new XElement(name, $"{type}{local.Type.ContainingNamespace}.{local.Type}"));
+        locals[name] = Lines($"{type}{local.Type.ContainingNamespace}.{local.Type}");
     }
     // Nested regions claim their blocks first, so a shared block is written at its innermost region.
-    var child = region.NestedRegions.Select(x => BuildCfgRegion(cfg, x, printedBlock)).ToList();
-    var blocks = new XElement("blocks");
+    var blocks = new Dictionary<string, object?>(region.LastBlockOrdinal - region.FirstBlockOrdinal + 1);
     for(int i = region.FirstBlockOrdinal; i <= region.LastBlockOrdinal; i++)
     {
-        if(printedBlock.Add(i))
+        bool blockOfThisLevel = true;
+        foreach(var child in region.NestedRegions)
         {
-            blocks.Add(BuildCfgBlock(cfg, cfg.Blocks[i]));
+            if(i >= child.FirstBlockOrdinal && i <= child.LastBlockOrdinal)
+            {
+                blocks[$"block[{child.FirstBlockOrdinal} .. {child.LastBlockOrdinal}]"] = BuildCfgRegion(cfg, child);
+                blockOfThisLevel = false;
+                i = child.LastBlockOrdinal;
+                break;
+            }
         }
-        else
+        if(blockOfThisLevel)
         {
-            blocks.Add(new XElement("block_ref",
-                new XAttribute("id", $"block_{i}"),
-                new XAttribute("hash", cfg.Blocks[i].GetHashCode())));
+            blocks[$"block[{i}]"] = BuildCfgBlock(cfg, cfg.Blocks[i]);
         }
     }
-    var result = new XElement("region", new XAttribute("kind", region.Kind.ToString()));
+    var result = new Dictionary<string, object?>(6);
+    result["kind"] = Lines(region.Kind.ToString());
     if(region.Kind == ControlFlowRegionKind.Root)
     {
-        result.Add(new XElement("src", Literal(cfg.OriginalOperation.Syntax.ToFullString(), true)));
+        result["src"] = Lines(cfg.OriginalOperation.Syntax.ToFullString());
     }
-    result.Add(new XElement("captures", region.CaptureIds.Select(x => new XElement("capture", x.ToString()))));
-    result.Add(locals);
-    result.Add(blocks);
-    result.Add(child);
+    result["ids"] = region.CaptureIds.Select(x => Lines(x.ToString() ?? string.Empty)).ToList();
+    result["locals"] = locals;
+    result["blocks"] = blocks;
     // region.EnclosingRegion is parent region, not need to show
-    result.Add(region.LocalFunctions.Select(func => BuildCfgRegion(cfg.GetLocalFunctionControlFlowGraph(func))));
+    result["local_functions"] = region.LocalFunctions
+        .Select(func => BuildCfgRegion(cfg.GetLocalFunctionControlFlowGraph(func)))
+        .ToList();
     return result;
 }
 
@@ -814,10 +1107,40 @@ foreach(var node in tree.GetRoot().DescendantNodes())
         _ => null,
     };
     if(cfg == null) continue;
-    var cfgPath = Path.GetFullPath($"./cfg_{cfgIndex++:00}.{DescribeBody(node)}.xml");
-    WriteXml(cfgPath, BuildCfgRegion(cfg));
+    var cfgPath = Path.GetFullPath($"./output_cfg{cfgIndex++:00}.{DescribeBody(node)}.json");
+    File.WriteAllText(cfgPath, JsonSerializer.Serialize(BuildCfgRegion(cfg), jsonOptions));
     Console.WriteLine($"write to{cfgPath}");
 }
+
+
+IEnumerable<Type> GetDirectBaseInterfaces(Type interfaceType)
+{
+    var inheritedInterfaces = interfaceType.GetInterfaces();
+    return inheritedInterfaces.Where(candidate =>
+        !inheritedInterfaces.Any(other => other != candidate && candidate.IsAssignableFrom(other)));
+}
+
+Dictionary<string, object?> BuildInterfaceTree(Type parent, bool cfgOnly = false)
+{
+    return operationInterfaces
+        .Where(candidate => (!cfgOnly || candidate.Value) && candidate.Key != parent && GetDirectBaseInterfaces(candidate.Key).Contains(parent))
+        .OrderBy(candidate => candidate.Key.Name, StringComparer.Ordinal)
+        .ToDictionary(
+            candidate => candidate.Key.Name,
+            candidate => (object?)BuildInterfaceTree(candidate.Key, cfgOnly),
+            StringComparer.Ordinal);
+}
+
+var operationTreePath = Path.GetFullPath("./output_IOperationTree.json");
+File.WriteAllText(operationTreePath, JsonSerializer.Serialize(
+    new Dictionary<string, object?> { [nameof(IOperation)] = BuildInterfaceTree(typeof(IOperation)) },
+    jsonOptions));
+Console.WriteLine($"write to{operationTreePath}");
+var operationTreePath_cfgOnly = Path.GetFullPath("./output_IOperationTree.cfgOnly.json");
+File.WriteAllText(operationTreePath_cfgOnly, JsonSerializer.Serialize(
+    new Dictionary<string, object?> { [nameof(IOperation)] = BuildInterfaceTree(typeof(IOperation), true) },
+    jsonOptions));
+Console.WriteLine($"write to{operationTreePath_cfgOnly}");
 // StatementSyntax[] firstFor = tree.GetRoot().DescendantNodes().OfType<StatementSyntax>().ToArray();
 // ControlFlowAnalysis? result = model.AnalyzeControlFlow(firstFor);
 

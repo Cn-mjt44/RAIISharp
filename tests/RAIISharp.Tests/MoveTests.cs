@@ -41,8 +41,8 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0004@7",
-            "RAII0002@13");
+            "RAII0002@13",
+            "RAII0014@13");
 
         [Fact]
         public Task ReportsDoubleDispose() => Verify.DiagnosticsAsync(
@@ -147,8 +147,14 @@ namespace RAIISharp.Tests
                 void M()
                 {
                     var d = new SD();
-                    d.Use();
-                    d.Dispose();
+                    try
+                    {
+                        d.Use();
+                    }
+                    finally
+                    {
+                        d.Dispose();
+                    }
                 }
             }
             """);

@@ -51,7 +51,7 @@ Owner (2)  >  Ref (1)  >  ReadOnlyRef (0)
 └─ new OwnershipWalker(...).AnalyzeMethod(body, method)      ← 方法体分析开始
    │
    ├─ 步骤 1  AnalyzeMethod           建立方法级上下文、注册参数槽位、生成入口状态
-   ├─ 步骤 2  语法层预处理             最后用途
+   ├─ 步骤 2  语法层预处理             最后用途 / 方法外逃逸
    ├─ 步骤 3  AnalyzeGraph            单张 CFG 的运行环境（handler、capture、两遍调度）
    │    ├─ 步骤 4  RunFixpoint        静默迭代到不动点
    │    ├─ 步骤 5  ReportGraph        在收敛状态上走第二遍并报告
@@ -100,14 +100,17 @@ Owner (2)  >  Ref (1)  >  ReadOnlyRef (0)
    原因：进入方法时 owner 手里确实有资源，这样"从头到尾没被消费的 owner"才能在
    方法出口被判定为泄漏；`out` 参数进入时还没有值，不能凭空要求释放。
 
-### 步骤 2 — 语法层预处理（`CollectLastUses`）
+### 步骤 2 — 语法层预处理（`CollectLastUses` / `CollectEscapes`）
 
-它在**遍历 CFG 之前**完成，因为它是对整个方法体的语法事实：
+它们在**遍历 CFG 之前**完成，因为它们是对整个方法体的语法事实：
 
 * **步骤 2a `CollectLastUses`**：记录每个局部变量/参数的最后一次语法使用位置。
   原因：借用的活跃度用"借用者的最后一次使用"来近似——借用结束后 owner 立刻恢复
   可写，而不是等到作用域结束。在**操作树**上收集而不是在 CFG 上，是因为 CFG 把很多
   语法结构降级掉了，只有操作树保留每个构造的原始位置。
+* **步骤 2b `CollectEscapes`**：记录"会离开方法"的值——按值返回的值、按值传给别的方法的值
+  （所有权随之转移）。原因：这些值的释放义务归接收方，因此不受下面的 try 规则约束；
+  写入 `out` 参数的值按参数声明判断，不必在此收集。
 ### 步骤 3 — 单张图的分析容器（`AnalyzeGraph`）
 
 对每一张 CFG（方法体本身，或步骤 6 中的每个闭包），先保存外层上下文、装入本图的
@@ -156,6 +159,23 @@ while pending 非空 且 预算未耗尽:
   目标边，所以从块的外层区域链上收集要展开的 finally。`RunRegion` 把 finally 当作
   子程序执行——它是一张小图，入口是首块，任何离开它的状态都是结果。
 
+#### try 规则（`CheckRead` → `RequireReleasingTry`）
+
+读取一个持有级别的局部变量或参数时，除了"是否已移动/被借用"，还要回答"它是否在会
+释放它的 try 内"。判定完全基于区域树，不需要新的状态：
+
+1. 从当前块的 `EnclosingRegion` 链上找 `Try` 区域，再向上找到配对的 `TryAndFinally`
+   （`try/catch/finally` 的区域形状是 `TryAndFinally { Try { TryAndCatch { Try, Catch } }, Finally }`，
+   外层还有一个 `Try`，所以向上找能命中）。
+2. 取该 `TryAndFinally` 的兄弟 `Finally` 区域，判断它是否**无条件**释放这个值：
+   在 finally 子图里从首块做一次遍历，遇到"释放该值的块"就停下，若存在一条不经过
+   释放块就离开子图的路径，则这次释放是条件的，不算数（`if (c) d.Dispose();` 因此被拒）。
+3. 任一祖先 try 满足即合规。
+
+豁免：移动（`AnalyzeTransferSource` 置位 `_transferDepth`）、被带出方法的值（步骤 2b 与
+`out` 参数）、以及 `unsafe` 区域。被读取过的槽位记入 `_usedSlots`，步骤 7 的泄漏检查对它们
+保持沉默——证据已经在使用处报过了。
+
 ### 步骤 5 — 报告遍（`ReportGraph`）
 
 在收敛状态上按块序再走一遍，这次 `_silent = false`，诊断真正发出。泄漏在三类程序点采集：
@@ -182,7 +202,7 @@ while pending 非空 且 预算未耗尽:
 
 ### 步骤 7 — 泄漏汇总（`ReportLeaks`）
 
-* `CheckSlot` 跳过已移动的槽位。
+* `CheckSlot` 跳过已移动的槽位，以及被读取过的槽位——后者的证据已经落在使用处（见下）。
 * `RecordLeak` 按"最强证据"归并：任一路径上确定泄漏 → 整体为确定。
 * 最终每个槽位**只发一条**诊断（`ResourceLeak` 或 `PossibleResourceLeak`），
   位置在变量声明处。原因：泄漏证据可能来自多条路径/多个出口，
@@ -205,6 +225,7 @@ while pending 非空 且 预算未耗尽:
 | `RefLevelUpgraded` | 弱引用当强引用用 | `BindRef` / `EnforceArgumentLevel` / `AnalyzeFieldTarget` |
 | `WholeValueCopied` | 整值拷贝进只读/引用目标 | `RejectsWholeValueCopied` |
 | `BorrowedRefField` | `ref` 字段借用了被跟踪的值 | `AnalyzeField`（字段符号动作） |
+| `OwnedValueOutsideTry` | 持有值在会释放它的 try 之外被使用 | `RequireReleasingTry`（经 `CheckRead`） |
 
 所有诊断经由唯一出口 `Report` 发出，它做两件事：**`unsafe` 豁免**（文档化的逃生舱）
 与**按 `id@位置:参数` 去重**（同一错误可能被多条路径触达）。
