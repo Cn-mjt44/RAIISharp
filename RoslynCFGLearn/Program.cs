@@ -281,6 +281,20 @@ public static class Resources
         finally { value++; }
     }
 
+    public static int TryCatchFinally(ref int value)
+    {
+        try { return 100 / value; }
+        catch (DivideByZeroException ex) { return 0; }
+        finally { value++; }
+    }
+
+    public static int TryCatchFilterFinally(ref int value)
+    {
+        try { return 100 / value; }
+        catch (DivideByZeroException ex) when (ex.Message.Length > 0) { return 0; }
+        finally { value++; }
+    }
+
     public static int CheckedBlock(int value)
     {
         checked { return value * 2; }
@@ -455,6 +469,7 @@ public sealed class Target
     public int Field;
 
     public int Property { get; set; }
+    public int PropertyWithBody{get => Field;}
 
     public event Action? Changed;
 
@@ -617,6 +632,14 @@ public static class Values
     {
         var result = left == right;
         return result;
+    }
+
+
+    public static (int, int) TupleConstructAndDeconstruct((int, int) value)
+    {
+        int x, y;
+        (x, y) = value;
+        return (y , x);
     }
 
     public static string InterpolatedString(int value)
@@ -942,6 +965,7 @@ Dictionary<string, object?> BuildOperation(ControlFlowGraph cfg, IOperation oper
     {
         info += $"({operation.ConstantValue.Value})";
     }
+    
     if(operation.Type != null)
     {
         info += $" -> {operation.Type.ContainingNamespace}.{operation.Type}";
@@ -1141,6 +1165,8 @@ File.WriteAllText(operationTreePath_cfgOnly, JsonSerializer.Serialize(
     new Dictionary<string, object?> { [nameof(IOperation)] = BuildInterfaceTree(typeof(IOperation), true) },
     jsonOptions));
 Console.WriteLine($"write to{operationTreePath_cfgOnly}");
+
+
 // StatementSyntax[] firstFor = tree.GetRoot().DescendantNodes().OfType<StatementSyntax>().ToArray();
 // ControlFlowAnalysis? result = model.AnalyzeControlFlow(firstFor);
 

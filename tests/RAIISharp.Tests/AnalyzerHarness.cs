@@ -139,7 +139,7 @@ namespace RAIISharp.Tests
                 }
             }
 
-            // The analyzer targets netstandard2.0, so the facades it compiles against are needed too.
+            // The analyzer targets netstandard2.1, so the facades it compiles against are needed too.
             foreach (var name in new[] { "System.Runtime", "netstandard", "System.Collections", "System.Threading.Tasks" })
             {
                 Assembly facade;

@@ -67,4 +67,4 @@ BenchmarkDotNet.Artifacts/
 *.vsp
 *.vspx
 
-
+**/output*.json

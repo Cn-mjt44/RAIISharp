@@ -14,39 +14,36 @@ namespace RAIISharp.Tests
 
         private static readonly CultureInfo SimplifiedChinese = CultureInfo.GetCultureInfo("zh-Hans");
 
-        private const string LeakSource = """
+        private const string ParameterSource = """
             using Helpers;
 
             struct C : System.IDisposable
             { public void Dispose() { }
-                void M()
-                {
-                    var value = new SD();
-                }
+                void M(SD value) { }
             }
             """;
 
         [Fact]
         public async Task ReportedMessageUsesTheRequestedLanguage()
         {
-            var diagnostic = Assert.Single(await AnalyzerHarness.AnalyzeAsync(LeakSource));
+            var diagnostic = Assert.Single(await AnalyzerHarness.AnalyzeAsync(ParameterSource));
 
-            Assert.Equal("RAII0003", diagnostic.Id);
+            Assert.Equal("RAII0001", diagnostic.Id);
             Assert.Equal(
-                "Owned value 'value' is neither disposed nor transferred before it goes out of scope",
+                "Ownership input 'value' is not passed by reference",
                 diagnostic.GetMessage(English));
             Assert.Equal(
-                "持有值 'value' 在离开作用域前既未释放也未转移",
+                "所有权输入 'value' 未通过引用传递",
                 diagnostic.GetMessage(SimplifiedChinese));
         }
 
         [Fact]
         public void TitleAndDescriptionAreLocalized()
         {
-            var descriptor = Descriptors().Single(d => d.Id == "RAII0003");
+            var descriptor = Descriptors().Single(d => d.Id == "RAII0002");
 
-            Assert.Equal("Owned value leaks", descriptor.Title.ToString(English));
-            Assert.Equal("持有值发生泄漏", descriptor.Title.ToString(SimplifiedChinese));
+            Assert.Equal("Method has multiple ownership outputs", descriptor.Title.ToString(English));
+            Assert.Equal("方法有多个所有权输出", descriptor.Title.ToString(SimplifiedChinese));
             Assert.NotEqual(
                 descriptor.Description.ToString(English),
                 descriptor.Description.ToString(SimplifiedChinese));

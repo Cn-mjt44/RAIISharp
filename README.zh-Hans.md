@@ -2,117 +2,240 @@
 
 # RAIISharp
 
-一个对暴露无参 `Dispose` 方法的**ref 结构体**（栈上值类型）应用 Rust 风格所有权分析的 Roslyn 分析器。
+RAIISharp 是一个 Roslyn 分析器，对暴露无参 `Dispose` 方法的 **ref 结构体** 强制一套明确的
+所有权规则。这样的值被视为拥有唯一所有者的资源。分析器检查所有权可以采取的形状：局部变量
+获得所有权后，必须由紧随其后的 `try`/`finally` 释放（或由 `using` 等等价降级形式释放）；
+所有权值不存放在字段中；所有权输入通过引用传递；一个方法至多通过一个通道产生所有权。
 
-该模型的适用范围刻意保持狭窄：它强制程序保持单一所有者、树状结构，使释放后使用（use-after-dispose）、
-重复释放（double-dispose）、资源泄漏和悬垂引用成为编译期诊断。任何会破坏这棵树的行为
-（别名、复制所有者、通过引用取走整个值）都会被直接拒绝，而不是被跟踪。
+该检查是刻意保持结构化的：它依据 Roslyn 的控制流区域验证所有权操作的形状，而不是在分支和
+循环中模拟每一个值的状态。下文列出的 15 条规则就是完整的约定；特别地，分析器没有专门的
+移动后使用、泄漏、重复释放或借用生命周期诊断。
 
-## 设计原则
+## 被跟踪的类型
 
-1. **访问级别恰好只有三种：持有 > 引用 > 只读引用。** 只有持有级别会释放、转移资源，或在作用域结束时被释放。
-   引用可以读取成员、写入成员并释放；只读引用只能读取。
-2. **高等级可以作为任意低等级使用。** 持有者可以绑定到 `ref` 或 `in`，`ref` 可以绑定到 `ref readonly`，
-   但只读引用永远不会变成引用。C# 在编译期已经拒绝大多数升级，本模型只是把这个顺序明确表达出来。
-3. **`ref` 返回值必须借用比调用存活更久的东西。** 返回的引用必须来自 `ref`/`in` 参数或 `this`，
-   并且 C# 还会额外强制执行作用域规则。
-4. **持有值只能在"会释放它的 try"内使用。** 值被获取之后，对它每一次读取都必须位于某个 `try` 块中，
-   而配对的 `finally` 必须无条件释放它，这样异常永远不会跳过释放。只在从不使用该值时允许直接释放；
-   被移交出去（返回、按值传参、写入 `out` 参数）的值由接收方负责。
-5. **引用永远不会被整体赋值。** `ref` 局部变量、`ref`/`in` 参数和 `this` 都是引用：它们只能用
-   `ref` 重新绑定（`r = ref other`），或者修改其成员。给本身持有可释放结构体的成员赋值同样会被拒绝，
-   因为那属于需要持有级别的成员转移。
-6. **整体赋值一个可释放值就是复制，因此只有 unsafe 代码才能通过引用这么做。** 只有持有槽可以接收
-   整个被跟踪的值。把赋值放进 `unsafe` 中即可退出检查。
-7. **`this` 是一个输入参数。** 在普通成员中它是引用；在 `readonly` 成员或 `readonly ref struct` 中它是只读引用；
-   在构造函数和 `Dispose` 中，它是持有其字段的实例的所有者。类的 `this` 同样持有其字段，只是类永远不能
-   拥有 ref 结构体字段。
-8. **成员的可达级别永远不会高于命名它的符号的级别。** `this` 的字段具有 `this` 的级别（字段为 `readonly`
-   时降为只读引用），通过引用访问到的成员仍然是引用。
-9. **所有方法体都会被分析，但只有暴露无参 `Dispose` 方法的 `ref struct` 符号会被跟踪。** 检查跟随值本身，
-   因此类、普通结构体或另一个 ref 结构体的方法只要声明、借用、移动或消耗了这类值，就会被检查。类本身是
-   普通的垃圾回收引用，普通结构体是可自由复制的值，仅支持异步释放的情况不在范围内；没有出现过被跟踪
-   值的方法体不会被报告。判定依据是 `Dispose` 方法而不是 `IDisposable`：C# 13 之前 ref 结构体无法实现
-   接口，而 `using` 绑定的也正是这个模式。
-10. **unsafe 代码豁免。** `unsafe` 成员或 `unsafe` 块中的任何内容都不被分析。
+```csharp
+internal ref struct Frame
+{
+    public Frame(int id) { }
+    public void Render() { }
+    public void Dispose() { }
+}
+```
 
-## 每个操作的含义
+只有当 `ref struct` 暴露非私有的、无参数的 `void Dispose` 方法时才会被跟踪；实现了
+`System.IDisposable`（包括 C# 13 起允许的显式实现）同样算数。类是垃圾回收管理的引用，普通
+结构体可以自由复制，而只提供 `DisposeAsync` 或没有 `Dispose` 的 ref 结构体不在跟踪范围内。
 
-| 写法 | 含义 |
-| --- | --- |
-| `var a = new S();` | `a` 成为一个新值的所有者。 |
-| `a = b;`（`a` 是持有者） | 所有权从 `b` **移动**到 `a`；此后 `b` 失效。持有资源的结构体永远不会是 `Copy`。 |
-| `a = b;`（`a` 是引用） | **拒绝**（`RAII0012`）：整体赋值即复制。请用 `ref` 重新绑定，或改为写入成员。 |
-| `ref S r = ref d;` | 引用型局部变量（独占）。 |
-| `ref readonly S r = ref d;` | 只读引用型局部变量。 |
-| `r = ref other;` | 重新绑定引用；所有权不变。 |
-| `a.Field = b;` | `a` 是持有者时允许。若 `a` 只是引用且 `Field` 持有被跟踪的值，则**拒绝**（`RAII0012`）。 |
-| `var x = a.F;` | **拒绝**（`RAII0010`）：持有型值不能被复制出成员。 |
-| `x.Dispose()` | 消耗该值。需要引用级别或更高。 |
-| `using` / `using var` | 在作用域结束时消耗持有者，适用于每条退出路径；它会被降级成模型要求的 `try`/`finally`。 |
-| `try { 使用 } finally { d.Dispose(); }` | 持有值唯一允许的使用形态（否则报告 `RAII0014`）。 |
-| `try { 使用 } catch { }` 之后 `d.Dispose()` | **拒绝**（`RAII0014`）：成功路径不会执行 `catch`，释放可能被跳过。 |
-| `finally { if (c) d.Dispose(); }` | **拒绝**（`RAII0014`）：条件释放会留下未释放的路径。 |
-| `return x;` | 把 `x` 移动给调用方。 |
-| `M(out x)` | 转移所有权：`x` 原来的值被丢弃，`x` 接收新的所有者。 |
-| `void M(S value)` | **传入转移。** 调用点移动实参，被调用方必须消耗 `value`。 |
-| `S M()` | **传出转移。** 调用方获得所有者。 |
-| `void M(ref S value)` | 引用：可读取、可写入成员、可释放；永远不会被转移或整体重新赋值。 |
-| `void M(in S value)` / `ref readonly S value` | 只读引用：可读取，永远不可写入或消耗。 |
-| 普通成员中的 `this` | 引用：成员可读、可写、可释放。 |
-| `readonly` 成员或 `readonly struct` 中的 `this` | 只读引用：成员只能读取。 |
-| 构造函数、`Dispose` 或类成员中的 `this` | 实例及其字段的所有者。 |
+无论声明在什么类型中，所有方法体都会被检查：方法、构造函数、属性与索引器访问器、初始化器、
+局部函数和 lambda 都在内。生成的代码会被跳过。值只按类型被跟踪，不需要任何特性或标记。
 
-### 借用规则
-
-* 借用在借用者的最后一次使用处之前一直存活；之后持有者可以再次被写入。
-* 引用存活期间，持有者不能被读取、移动、释放或再次借用。
-* 只读引用允许通过持有者读取，但禁止写入、释放或移动它。
-* 释放属于写入：需要引用级别或更高。转移所有权需要持有级别，因此 `ref` 参数、引用型局部变量和
-  非 readonly 的 `this` 可以释放值，但永远无法把它移出。
-* `ref` 返回值必须借用某个引用型输入（`ref`/`in` 参数或 `this` 的成员）。对被跟踪的值而言 C# 本身就会拒绝
-  其余情况：局部变量不能通过 `ref` 返回，ref 结构体也不能是静态字段或类字段，因此无需额外诊断。
-* 捕获（lambda、局部函数）在底层会变成成员引用，但 C# 本身就禁止捕获 ref 结构体，因此被跟踪的值永远不会被捕获。
-* `ref` / `ref readonly` 字段不能借用被跟踪的值（`RAII0013`）：成员只能持有它自己的值，借用不能存进成员。
-  当前 C# 已经用 `CS9050` 禁止 `ref` 字段引用 ref 结构体，因此这条规则是防御性的，现有代码无法触发它。
+所有权值只跟踪非 ref 局部变量、`out` 参数和返回值。被跟踪类型不能声明所有权类型的字段或自动属性
+（`RAII0014`）。
 
 ## 规则
 
-| ID | 严重性 | 说明 |
+| ID | 规则 | 触发条件 |
 | --- | --- | --- |
-| `RAII0001` | 警告 | 持有值在移动后被使用 |
-| `RAII0002` | 信息 | 持有值可能在移动后被使用 |
-| `RAII0003` | 警告 | 持有值发生泄漏（从未使用且从未释放） |
-| `RAII0004` | 信息 | 持有值可能泄漏 |
-| `RAII0005` | 警告 | 持有值被重复释放 |
-| `RAII0006` | 警告 | 借用逃逸到成员中 |
-| `RAII0007` | 警告 | 借用仍存活时持有值被使用、移动或释放 |
-| `RAII0008` | 警告 | 借用值被消耗 |
-| `RAII0009` | 警告 | 持有值未释放即被覆盖 |
-| `RAII0010` | 警告 | 持有值被从成员中复制 |
-| `RAII0011` | 警告 | 引用级别不能提升 |
-| `RAII0012` | 警告 | 可释放值通过引用被整体赋值 |
-| `RAII0013` | 警告 | ref 字段借用了被跟踪的值 |
-| `RAII0014` | 警告 | 持有值在会释放它的 try 之外被使用 |
+| `RAII0001` | 所有权输入未通过引用传递 | 被跟踪类型的参数按值传递。 |
+| `RAII0002` | 方法有多个所有权输出 | 方法有不止一个所有权输出，例如两个 `out` 参数，或一个 `out` 参数加一个返回值。 |
+| `RAII0003` | 方法混合按值和按引用的所有权输出 | 方法已有一个所有权输出，同时又通过 `ref` 或 `ref readonly` 返回被跟踪的值。 |
+| `RAII0004` | 无效的所有权区域 | 某个释放 `try` 登记了一个已经被外层释放 `try` 保护的符号。 |
+| `RAII0005` | 无效的所有权操作 | 所有权赋值或 `Dispose` 调用不属于可识别的获取或释放。 |
+| `RAII0006` | 无效的 out 位置 | 一次 `out` 写入产生了所有权值，但它不是方法被识别的唯一输出。 |
+| `RAII0007` | 无效的所有权目标 | 所有权赋值或释放的目标不是非 ref 局部变量或 `out` 参数。 |
+| `RAII0008` | 所有权结果引用级别不匹配 | 所有权结果在比上下文要求更弱的引用级别上被使用。 |
+| `RAII0009` | 所有权结果未赋给符号 | 按值产生的所有权结果没有被赋给符号就被使用。 |
+| `RAII0010` | 无效的 ref 赋值目标 | `ref` 赋值没有重新绑定一个被跟踪的 ref 局部变量。 |
+| `RAII0011` | 无效的引用源 | 被跟踪的符号不在有效释放 `try` 的保护下时被读取，或读取了所有权类型的字段/自动属性。 |
+| `RAII0012` | 释放 try 有多个入口路径 | 释放 `try` 有不止一个入口路径，或某个入口路径不是以获取被释放符号的操作结束。 |
+| `RAII0013` | 无效的释放 | `finally` 以一次释放结束，但它无法与同一符号的唯一获取配对。 |
+| `RAII0014` | 成员不能持有所有权值 | 被跟踪的 ref 结构体声明了所有权类型的字段或自动属性。 |
+| `RAII0015` | 所有权值被赋为 default | 对所有权槽赋值 `default`。 |
+
+所有规则默认都是 **警告**（Warning）级别。
+
+## 方法签名
+
+所有权输入必须通过引用传递。按值传递被跟踪的值会被拒绝，请使用 `ref`、`in`、`ref readonly` 或 `out`：
+
+```csharp
+void Create(out Frame frame) => frame = new Frame(); // 一个输出
+Frame Make() => new Frame();                          // 一个输出
+void Read(in Frame frame) => frame.Render();          // 只读输入
+void Mutate(ref Frame frame) => frame.Render();       // 引用输入
+void Consume(Frame frame) => frame.Render();          // RAII0001：按值输入
+```
+
+一个方法只能通过**一个**通道产生所有权。通道包括：单个 `out` 参数、一个返回值（按值、`ref`
+或 `ref readonly`），以及被跟踪类型的构造函数所构造出的实例。两个输出会报告 `RAII0002`；
+已有输出同时又按引用返回会报告 `RAII0003`。
+
+按值产生的所有权结果必须赋给符号：
+
+```csharp
+Make();          // RAII0009：结果没有赋给任何符号
+var frame = Make();
+try
+{
+    frame.Render();
+}
+finally
+{
+    frame.Dispose();
+}
+```
+
+同样的规则也适用于直接使用一个产生所有权的表达式，例如把它作为参数，或作为方法调用的接收者。
+
+## 释放 `try` 区域
+
+获得所有权的局部变量必须由 `try` 释放，且由其 `finally` 完成释放：
+
+```csharp
+var frame = new Frame(0);
+try
+{
+    frame.Render();
+}
+finally
+{
+    frame.Dispose();
+}
+```
+
+这个 `try` 要构成释放区域，必须满足：
+
+* 获取操作必须是紧挨在 `try` 之前的最后一条操作，且 `try` 只有一个入口路径（`RAII0012`）；
+* `finally` 必须在最后一条操作上无条件释放**同一个**符号；当最后一条 `Dispose` 调用无法与获取
+  配对时，报告 `RAII0013`；
+* 在嵌套的释放区域中再次获取同一个符号会被拒绝（`RAII0004`）。
+
+`using` 与 `using var` 会降级成这种形状，因此可以通过检查。`try`/`catch`/`finally` 同样可以
+通过：无论 `catch` 做什么，释放都必须发生在 `finally` 中。
+
+获取语句本身会被识别为释放区域的入口。除此之外，目标受支持、但不属于可识别获取或释放的所有权
+赋值与 `Dispose` 调用是 `RAII0005`（`out` 写入是 `RAII0006`），受保护区域之外的读取是
+`RAII0011`：
+
+```csharp
+void Misuse()
+{
+    var frame = new Frame(0); // RAII0005：后面没有释放 try
+    frame.Render();           // RAII0011：frame 未受保护
+    frame.Dispose();          // RAII0005：不是可识别的释放
+}
+```
+
+只有非 ref 局部变量或 `out` 参数可以作为所有权赋值或释放的目标。把 `ref`/`in` 参数、ref
+局部变量、字段或 `this` 用作该目标会报告 `RAII0007`。
+
+`out` 也会在调用方一侧产生所有权。方法唯一的 `out` 所有权参数可以直接赋值，随后调用方把声明
+的局部变量当作新的所有者：
+
+```csharp
+static void Create(out Frame frame) => frame = new Frame();
+
+static void Use()
+{
+    Create(out var frame);
+    try
+    {
+        frame.Render();
+    }
+    finally
+    {
+        frame.Dispose();
+    }
+}
+```
+
+额外的 `out` 所有权参数会在签名处报告 `RAII0002`，多出来的那次写入会报告 `RAII0006`。
+
+## 引用级别
+
+级别顺序是 **持有 > 引用 > 只读引用**。按值产生的结果是持有，`ref` 产生的结果是引用，`in` 或
+`ref readonly` 产生的结果是只读引用。把更强的级别用在要求更弱级别的位置是允许的，反过来不行。
+
+分析器会对照参数的 `ref` 种类检查实参，在调用成员时检查接收者，并拒绝把按引用产生的结果赋给
+按值所有权槽。当一个所有权结果只能作为只读引用使用时，调用可变成员或把它当作所有权值就是
+`RAII0008`：
+
+```csharp
+interface IFactory
+{
+    ref readonly Frame Get(ref Frame frame);
+}
+
+void M(IFactory factory)
+{
+    var frame = new Frame(0);
+    try
+    {
+        factory.Get(ref frame).Render(); // RAII0008：结果是只读引用，但需要可变成员
+    }
+    finally
+    {
+        frame.Dispose();
+    }
+}
+```
+
+通过只读引用读取是允许的；`in` 与 `ref readonly` 属于同一级别。`ref` 赋值只能重新绑定 ref
+局部变量，重新绑定 `ref` 参数会被拒绝：
+
+```csharp
+void Rebind(ref Frame first, ref Frame second)
+{
+    ref Frame current = ref first;
+    current = ref second; // 有效：current 是被跟踪的 ref 局部变量
+}
+
+void Invalid(ref Frame first, ref Frame second)
+{
+    first = ref second;   // RAII0010：ref 参数不是可重新绑定的目标
+}
+```
+
+## 字段、自动属性与 `default`
+
+被跟踪的 ref 结构体不能用字段或自动属性保存所有权值：
+
+```csharp
+ref struct Holder
+{
+    public Frame Value;             // RAII0014
+    public Frame Current { get; }   // RAII0014（自动属性）
+    public void Dispose() { }
+}
+```
+
+这些成员也永远不是有效的引用源，因此读取它们同样会报告 `RAII0011`。请改用局部变量、参数或
+返回值。
+
+用 `default` 清空所有权槽会在不释放的情况下丢弃该值，所以即使 C# 接受这种写法，分析器也会拒绝：
+
+```csharp
+frame = default; // RAII0015
+```
 
 ## 本地化
 
-诊断文本提供**英语**（中性资源）与**简体中文**（`zh-Hans`）两种语言。所有规则的标题、消息与描述都已翻译，
-消息中嵌入的级别名称（`持有` / `引用` / `只读引用`）同样如此。
+诊断文本提供**英语**（中性资源）与**简体中文**（`zh-Hans`）两种语言。每条规则的标题、消息与
+描述都已翻译，`RAII0008` 消息中嵌入的级别名称（`持有` / `引用` / `只读引用`）同样如此。
 
-语言完全由宿主决定：Roslyn 在渲染诊断时才解析文本，因此 `dotnet build`、Visual Studio 与 Rider
-都会跟随各自的界面语言，分析器自身从不读取区域设置。要在命令行构建中强制指定语言，使用标准开关：
+Roslyn 在显示诊断时才解析标题、消息与描述，因此使用宿主的界面语言；作为消息参数嵌入的级别名称
+则在分析运行时从当前界面区域性读取。要在命令行构建中强制指定语言，使用标准开关：
 
 ```bash
 DOTNET_CLI_UI_LANGUAGE=zh-CN dotnet build
-# warning RAII0005: 持有值 'frame' 被多次释放
+# warning RAII0005: 'frame' 的所有权操作无效
 ```
 
-除 `zh*` 之外的语言一律回落到英语，因此未翻译的区域设置也能拿到完整文本。
-繁体中文使用简体表，因为这是当前最接近的可用翻译。
+除 `zh-Hans` 之外的语言一律回落到英语中性资源。
 
-资源位于 `src/RAIISharp/Localization/Strings.resx`，每种语言一个卫星文件。新增语言只需添加
-`Strings.<culture>.resx`，并把生成的 `<culture>/RAIISharp.resources.dll` 与分析器一起打包，其余无需改动：
+资源位于 `src/RAIISharp/Localization/Strings.resx`，简体中文是 `Strings.zh-Hans.resx` 卫星文件。
+新增语言只需添加 `Strings.<culture>.resx`，并把生成的 `<culture>/RAIISharp.resources.dll`
+与分析器一起打包，其余无需改动：
 
 ```xml
 <None Include="$(OutputPath)<culture>\$(AssemblyName).resources.dll"
@@ -156,30 +279,6 @@ dotnet add package RAIISharp --version 1.0.0 --source ./artifacts
 
 任何 NuGet 源都可以用同样的方式（私有 Azure Artifacts、GitHub Packages、nuget.org……）。
 
-```csharp
-// 按值参数会取得所有权；被调用方必须消耗它。
-void Consume(Frame frame) => frame.Dispose();
-
-// ref / in 决定引用级别。
-void Mutate(ref Frame frame) => frame.Dispose();
-void Inspect(in Frame frame) => frame.Render();
-
-ref struct Canvas
-{
-    private Frame _current;
-
-    // 构造函数中的 `this` 是持有者，因此可以接收整个 frame。
-    public Canvas(Frame current) => _current = current;
-
-    // 普通成员中的 `this` 是引用：可以读取成员并释放。
-    public void Inspect() => _current.Render();
-    public void Dispose() => _current.Dispose();
-
-    // 不能通过引用整体赋值一个可释放值。
-    public void Reset() => _current = new Frame(0); // RAII0012
-}
-```
-
 ### 改为从源码引用
 
 ```xml
@@ -201,48 +300,48 @@ ref struct Canvas
 root = true
 
 [*.cs]
-dotnet_diagnostic.RAII0003.severity = error   # 泄漏会中断构建
-dotnet_diagnostic.RAII0002.severity = warning
-dotnet_diagnostic.RAII0004.severity = none    # 隐藏“可能泄漏”
+dotnet_diagnostic.RAII0005.severity = error   # 未受保护的所有权操作会中断构建
+dotnet_diagnostic.RAII0001.severity = none    # 在本项目中允许按值传递所有权输入
+dotnet_diagnostic.RAII0011.severity = warning
 ```
 
 ### 兼容性
 
-分析器面向 `netstandard2.0`，并基于 Roslyn 4.8 构建，因此可以在 **.NET SDK 8.0 及更高版本** 和
-**Visual Studio 2022 17.8 及更高版本** 中加载。已通过使用 .NET 8 与 .NET 10 SDK 构建消费方项目
-完成验证。
+分析器面向 `netstandard2.1`，并基于 .NET SDK 8.0 的编译器（Roslyn 4.8）构建，适用于
+`dotnet build` 这类 .NET 工具链，已验证 .NET 8 与 .NET 10 SDK。基于 .NET Framework 的编译器
+宿主（例如 Visual Studio 的进程内编译器）无法加载 `netstandard2.1` 分析器，因此不是本包的
+支持宿主。
 
-`samples/RAIISharp.Sample` 故意违反规则，展示了构建时报告出的诊断。
+`samples/RAIISharp.Sample` 是一个可构建的示例项目，故意违反规则，用来展示构建时报告出的诊断。
 
 ## 分析说明与限制
 
-控制流图驱动的设计（基本块与边、独立的 finally 区域、handler 播种、两遍不动点）在
-[docs/ownership-analysis-workflow.md](docs/ownership-analysis-workflow.md) 中有详细解释。
+实现流程与内部数据结构在
+[docs/ownership-analysis-workflow.md](docs/ownership-analysis-workflow.md) 中说明。
 
-* 无论方法声明在什么类型中，所有方法体都会被分析。只有暴露无参 `Dispose` 方法的 ref 结构体符号会被跟踪，
-  因此类、普通结构体（即使实现了 `IDisposable`）以及没有 `Dispose` 的 ref 结构体本身永远不会成为持有者，
-  但它们所使用的被跟踪 ref 结构体仍会被检查。
-* 声明在方法体之外的被跟踪 ref 结构体（例如另一个 ref 结构体的字段）只会通过访问它的代码被观察到。
-* 每个被分析的方法体都会沿着编译器为其构建的控制流图单独遍历：块的状态是其所有前驱交出的状态的
-  合并，因此某个分支上的移动只会让该值在汇合点之后成为“可能已移动”。局部函数和 lambda 是隐藏成员，
-  各自拥有独立的控制流图。
-* 循环是控制流图中的一个环，会被迭代到状态不再变化为止，因此循环体中的移动会在下一次迭代中报告为
-  “可能已移动”，而不是确定的误用。
-* 异常流仅针对显式 `throw`、`using`、`lock` 以及 `try/finally` 清理建模。`catch` 与过滤器从进入
-  `try` 时的状态开始，因为异常可能在任何位置中断它。被调用方法抛出的异常不在建模范围内。
-* 按值结构体参数会取得所有权，所以传入局部变量就是移动它。若要传只读引用请改用 `in` /
-  `ref readonly`，传引用则用 `ref`。
-* `this` 在普通结构体成员中是引用，在 readonly 成员中是只读引用，因此释放字段不需要额外标注，
-  而 readonly 成员只能读取它；构造函数、`Dispose` 以及类的 `this` 都是持有其字段的实例，
-  可以向字段整体赋值。除此之外，只有持有者（构造函数或持有槽）才能把整个被跟踪的值存入成员；
-  类不能拥有 ref 结构体字段，因此实际能这样做的是 ref 结构体的构造函数与 `Dispose`。
-* 即使位于 `Dispose` 中，`readonly` 字段仍然是只读引用，因为释放它只会释放一个防御性副本。
-  在 `readonly ref struct` 中所有字段都是 readonly，因此它的 `Dispose` 无法释放成员（`RAII0008`）。
-* try 规则按"读取"检查：读取所在的块必须位于某个 `Try` 区域内，且与其配对的 `Finally` 在每条路径上都会
-  释放该值。`catch`、`lock` 体、`catch` 过滤器以及 finally 区域自身都不算这样的 try。移动不属于使用
-  （义务随值转给目标），被带出方法的值（返回、按值传参、写入 `out` 参数）同样豁免。
-* 只要值被读取过，诊断就落在使用处，泄漏规则对它保持沉默；泄漏规则只负责从未被读取、也从未被释放的值。
-* 通过引用整体赋值一个可释放结构体（`r = value`、`alias.Member = value`）会报告 `RAII0012`；
-  用 `ref` 重新绑定以及不携带所有权的成员写入是允许的。
-* `RAII0006` 在把引用存入成员时触发，因为成员的生命周期长于借用。闭包与 ref 返回不会产生它：
-  ref 结构体不能被闭包捕获，也不能是静态字段或类字段，局部变量同样不能通过 `ref` 返回。
+* 分析是结构化、基于区域的：它验证所有权操作所在的位置及其形状，不会在汇合点、循环或方法调用
+  之间跟踪所有权或借用状态。分析器没有把释放后使用、移动后使用、资源泄漏或重复释放作为独立状态
+  来诊断，也没有借用生命周期推断。
+* 按值传递的所有权输入会被直接拒绝，而不是解释为移动或复制。按值返回的所有权结果则是合法的，
+  但必须赋给符号，分析器才能继续跟踪它。
+* 所有权目标位置仅限非 ref 局部变量与 `out` 参数。`ref`/`in` 参数可以被读取、可以使用其成员，
+  但通过它们进行所有权赋值或释放会报告 `RAII0007`。
+* 所有权不能存入字段或自动属性。构造函数、访问器、局部函数、lambda 与初始化器都会作为独立方法体
+  被分析。
+* 一个错误可能产生不止一条诊断。例如，未受保护的局部变量会在获取处报告 `RAII0005`，并在之后每次
+  读取时报告 `RAII0011`。
+* 生成的代码会被跳过。`unsafe` 成员或块中的代码同样会被跳过。
+* 分析器共包含 15 条规则；规则的标题与严重性列在
+  [`AnalyzerReleases.Unshipped.md`](src/RAIISharp/AnalyzerReleases.Unshipped.md) 中。
+
+## 开发
+
+```bash
+dotnet build RAIISharp.slnx
+dotnet test tests/RAIISharp.Tests/RAIISharp.Tests.csproj
+dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
+```
+
+规则测试位于 `tests/RAIISharp.Tests/RuleTests.cs` 与
+`tests/RAIISharp.Tests/ComplexRuleTests.cs`，诊断文本由
+`LocalizationTests.cs` 断言。

@@ -61,8 +61,19 @@ namespace RAIISharp.Sample
     /// </summary>
     internal ref struct FrameInspector
     {
-        public Frame Current;
+        // public Frame Current;
+        public Frame Current{get;}
         public readonly Frame Pinned;
+
+        Frame this[int i]
+        {
+            get
+            {
+                if(i == 0) return Current;
+                return Pinned;
+            }
+        }
+
 
         // The constructor owns `this`, so it may store into a writable and a readonly field.
         public FrameInspector(Frame current, Frame pinned)
@@ -124,23 +135,14 @@ namespace RAIISharp.Sample
             }
         }
 
-        // A read-only reference is rebound with `ref`; no ownership changes hands.
-        public void RebindReadOnly()
+        // A read-only reference is rebound with `ref`; no ownership changes hands. The parameters are
+        // references, not owners, so the method owes no try of its own.
+        public static void RebindReadOnly(ref Frame first, ref Frame second)
         {
-            var first = new Frame(12);
-            var second = new Frame(13);
-            try
-            {
-                ref readonly Frame view = ref first;
-                view.Render();
-                view = ref second;
-                view.Render();
-            }
-            finally
-            {
-                first.Dispose();
-                second.Dispose();
-            }
+            ref readonly Frame view = ref first;
+            view.Render();
+            view = ref second;
+            view.Render();
         }
 
         // Disposing is a write, so the owner cannot be disposed while a read-only borrow is live.
@@ -224,21 +226,22 @@ namespace RAIISharp.Sample
             }
         }
 
-        // Rejected: a value produced by `out` is used outside the try that releases it.
+        // Rejected: the value produced by `out` is read outside the try that releases it.
         public static void CreateAndMisuse()
         {
-            Create(out var frame);
-            frame.Render(); // RAII0014
+            Create(out var frame); // RAII0014: no try follows the acquisition
+            frame.Render();
             frame.Dispose();
         }
 
         // Rejected: the callee drops the value the slot still held, without disposing it first.
+        // The `out` write also lands inside the try that was meant to release it (RAII0014).
         public static void CreateOverExistingOwner()
         {
             var frame = new Frame(21);
             try
             {
-                Create(out frame); // RAII0009
+                Create(out frame); // RAII0009, RAII0014
             }
             finally
             {
@@ -259,9 +262,11 @@ namespace RAIISharp.Sample
             return true;
         }
 
+        // Rejected: the `if` sits between the acquisition and the try, so an exception while the
+        // condition is evaluated would skip the release. Declare the value first, then wrap it.
         public static void TryPattern()
         {
-            if (TryCreate(22, out var frame))
+            if (TryCreate(22, out var frame)) // RAII0014
             {
                 try
                 {
@@ -285,27 +290,73 @@ namespace RAIISharp.Sample
             frame.Dispose(); // RAII0005: disposed more than once
         }
 
-        // The rule this repository adds: a use outside the try whose finally releases the value.
+        // The rule this repository adds: the try has to follow the acquisition directly.
         public void UseOutsideTry()
         {
-            var frame = new Frame(2);
-            frame.Render(); // RAII0014: the release can be skipped by an exception
+            var frame = new Frame(2); // RAII0014: no try follows the acquisition
+            frame.Render();
             frame.Dispose();
+        }
+
+        // The try may not be left with `goto`: the code after the label is no longer protected.
+        public void GotoOutOfTheTry(bool condition)
+        {
+            var frame = new Frame(25);
+            try
+            {
+                if (condition)
+                {
+                    goto done; // RAII0014: leaves the try that releases `frame`
+                }
+
+                frame.Render();
+            }
+            finally
+            {
+                frame.Dispose();
+            }
+
+        done:
+            Console.WriteLine();
+        }
+
+        // A by-value argument is a copy: the callee owns the copy, the caller keeps its own value and
+        // still releases it in its finally. Nothing is moved, so `Consume` below owes nothing extra.
+        public void CopyToAnotherMethod()
+        {
+            var frame = new Frame(26);
+            try
+            {
+                Consume(frame);
+            }
+            finally
+            {
+                frame.Dispose();
+            }
         }
 
         public void UseAfterMove()
         {
             var first = new Frame(3);
-            var second = first; // ownership moves to 'second'
-            first.Render(); // RAII0001: already moved
-            second.Dispose();
+            try
+            {
+                var second = first; // ownership moves to 'second'
+                first.Render(); // RAII0001: already moved
+                second.Dispose();
+            }
+            finally
+            {
+                first.Dispose();
+            }
         }
 
+        // A by-value argument is a copy, so nothing is moved; the caller still owes the release, which
+        // means the read has to happen inside the try that releases it.
         public void PassByValue()
         {
-            var frame = new Frame(4);
-            Consume(frame); // a by-value parameter takes ownership
-            frame.Render(); // RAII0001: already moved
+            var frame = new Frame(4); // RAII0014: no try follows the acquisition
+            Consume(frame);
+            frame.Render();
         }
 
         private void Consume(Frame frame) => frame.Dispose();
@@ -370,13 +421,30 @@ namespace RAIISharp.Sample
             try
             {
                 inspector.ReadWhileBorrowed();
-                inspector.RebindReadOnly();
                 inspector.ReadMember();
                 inspector.ReadPinned();
             }
             finally
             {
                 inspector.Dispose();
+            }
+
+            var left = new Frame(23);
+            try
+            {
+                var right = new Frame(24);
+                try
+                {
+                    FrameInspector.RebindReadOnly(ref left, ref right);
+                }
+                finally
+                {
+                    right.Dispose();
+                }
+            }
+            finally
+            {
+                left.Dispose();
             }
 
             var inspected = new Frame(12);
