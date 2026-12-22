@@ -249,7 +249,7 @@ DOTNET_CLI_UI_LANGUAGE=zh-CN dotnet build
 
 ```bash
 dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
-# artifacts/RAIISharp.1.0.0.nupkg
+# artifacts/RAIISharp.0.0.1-alpha.nupkg
 ```
 
 该包包含分析器本体，以及每种已翻译语言一个卫星程序集：
@@ -265,7 +265,7 @@ dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="RAIISharp" Version="1.0.0" PrivateAssets="all" />
+  <PackageReference Include="RAIISharp" Version="0.0.1-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -275,7 +275,7 @@ dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
 
 ```bash
 dotnet nuget add source ./artifacts --name raiisharp-local
-dotnet add package RAIISharp --version 1.0.0 --source ./artifacts
+dotnet add package RAIISharp --version 0.0.1-alpha --source ./artifacts
 ```
 
 任何 NuGet 源都可以用同样的方式（私有 Azure Artifacts、GitHub Packages、nuget.org……）。
@@ -308,10 +308,9 @@ dotnet_diagnostic.RAII0011.severity = warning
 
 ### 兼容性
 
-分析器面向 `netstandard2.1`，并基于 .NET SDK 8.0 的编译器（Roslyn 4.8）构建，适用于
-`dotnet build` 这类 .NET 工具链，已验证 .NET 8 与 .NET 10 SDK。基于 .NET Framework 的编译器
-宿主（例如 Visual Studio 的进程内编译器）无法加载 `netstandard2.1` 分析器，因此不是本包的
-支持宿主。
+分析器面向 `netstandard2.0`，并基于 .NET SDK 8.0 的编译器（Roslyn 4.8）构建，适用于
+`dotnet build` 这类 .NET 工具链，已验证 .NET 8 与 .NET 10 SDK。低于 Roslyn 4.8 的编译器宿主
+无法加载该分析器。
 
 `samples/RAIISharp.Sample` 是一个可构建的示例项目，故意违反规则，用来展示构建时报告出的诊断。
 

@@ -267,7 +267,7 @@ generated `<culture>/RAIISharp.resources.dll` next to the analyzer, and nothing 
 
 ```bash
 dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
-# artifacts/RAIISharp.1.0.0.nupkg
+# artifacts/RAIISharp.0.0.1-alpha.nupkg
 ```
 
 The package contains the analyzer plus one satellite assembly per translated language:
@@ -284,7 +284,7 @@ copied to the output folder.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="RAIISharp" Version="1.0.0" PrivateAssets="all" />
+  <PackageReference Include="RAIISharp" Version="0.0.1-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -295,7 +295,7 @@ From a local folder feed:
 
 ```bash
 dotnet nuget add source ./artifacts --name raiisharp-local
-dotnet add package RAIISharp --version 1.0.0 --source ./artifacts
+dotnet add package RAIISharp --version 0.0.1-alpha --source ./artifacts
 ```
 
 Any NuGet feed works the same way (private Azure Artifacts, GitHub Packages, nuget.org, ...).
@@ -328,10 +328,9 @@ dotnet_diagnostic.RAII0011.severity = warning
 
 ### Compatibility
 
-The analyzer targets `netstandard2.1` and builds against Roslyn 4.8, the compiler of the .NET SDK
+The analyzer targets `netstandard2.0` and builds against Roslyn 4.8, the compiler of the .NET SDK
 8.0. It is meant for .NET tooling such as `dotnet build` and is verified with the .NET 8 and .NET
-10 SDKs. `.NET Framework`-based compiler hosts cannot load `netstandard2.1` analyzers, so Visual
-Studio's in-process compiler is not a supported host for this package.
+10 SDKs. Compiler hosts older than Roslyn 4.8 cannot load this analyzer.
 
 `samples/RAIISharp.Sample` is a buildable playground that intentionally violates the rules and
 shows the diagnostics a build reports.
