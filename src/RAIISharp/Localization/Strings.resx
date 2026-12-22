@@ -147,6 +147,15 @@
   <data name="OwnershipDefaultAssignment.Description" xml:space="preserve">
     <value>An ownership slot holds a resource; clearing it with default drops that resource without disposing it. Dispose or transfer the value instead.</value>
   </data>
+  <data name="OwnershipCopy.Title" xml:space="preserve">
+    <value>Ownership instance is copied</value>
+  </data>
+  <data name="OwnershipCopy.Message" xml:space="preserve">
+    <value>Ownership instance '{0}' is copied; an owner slot must receive a fresh ownership result</value>
+  </data>
+  <data name="OwnershipCopy.Description" xml:space="preserve">
+    <value>An existing ownership symbol (a local, parameter or this) is assigned to an owner slot or returned by value. A copy shares the resource with its source, so only a freshly created value or the result of an ownership-producing call may initialize an owner.</value>
+  </data>
   <data name="Level.Owner" xml:space="preserve">
     <value>owner</value>
   </data>

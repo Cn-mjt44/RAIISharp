@@ -361,8 +361,10 @@ namespace RAIISharp.Tests
             """,
             "RAII0005@9",
             "RAII0011@10",
+            "RAII0016@10",
             "RAII0005@18",
-            "RAII0011@19");
+            "RAII0011@19",
+            "RAII0016@19");
 
         [Fact]
         public Task ExecutablePropertyAndIndexerAccessAreTreatedAsMethodCalls() => Verify.DiagnosticsAsync(

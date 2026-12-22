@@ -20,7 +20,7 @@ namespace RAIISharp.Analysis
         /// could not implement an interface before C# 13, and the pattern is still what <c>using</c>
         /// binds to. Every method body is analyzed; this decides which symbols are tracked inside it.
         /// </remarks>
-        public bool IsOwnershipModelType([NotNullWhen(true)]ITypeSymbol? type)
+        public bool IsOwnershipModelType(ITypeSymbol? type)
         {
             if(type == null)
             {
@@ -67,7 +67,7 @@ namespace RAIISharp.Analysis
         /// implementations are named <c>System.IDisposable.Dispose</c>, so only the simple name matters.
         /// </summary>
         
-        public bool IsDisposeMethod([NotNullWhen(true)]IMethodSymbol? method)
+        public bool IsDisposeMethod(IMethodSymbol? method)
         {
             if(method == null)
             {

@@ -111,6 +111,11 @@ AnalyzeTypeFields（NamedType 符号动作）
   * 值为 `default` → `RAII0015`；
   * 目标是 `ref` 局部变量（`is ref` 赋值）时不把它当作普通所有权赋值；
   * 目标必须是**非 ref 局部变量**或 **`out` 参数**，否则 `RAII0007`。
+* 值的位置是已有的所有权符号（非 ref 局部变量、参数或 `this`），且这个值要进入所有权槽位或
+  被按值 `return` → `RAII0016`（所有权实例被复制）。副本与源共享同一资源，因此只有直接返回
+  新建值或产生所有权的调用结果才是合法的。三种情况不触发该检查：`is ref` 重绑定转移的是借用
+  而非复制；字段读取的复制由 `RAII0011` 覆盖，不会把责任归到接收者上；`ref` / `ref readonly`
+  返回交出的是借用，同样不算复制。
 * 对象创建（构造函数调用）：
   * 构造函数产生一个所有权输出；如果输出通过 `out` 参数产生，则把该 `out` 实参映射为目标；
   * 按值返回的结果没有被赋给符号 → `RAII0009`；
@@ -185,6 +190,7 @@ getter / setter 没有隐式后备字段，其方法体按普通访问器分析�
 | `RAII0012`、`RAII0013` | `GetOwnershipSymbolInfoOf` |
 | `RAII0014` | `DisposableOwnershipAnalyzer.AnalyzeTypeFields` |
 | `RAII0015` | 赋值收集处对 `default` 值的检查 |
+| `RAII0016` | `GetAllOwnershipSymbolAssigmentOrDisposeOperation` 的 `isReturnOrAssigned` 复制检查 |
 
 ## 8. 限制与设计后果
 

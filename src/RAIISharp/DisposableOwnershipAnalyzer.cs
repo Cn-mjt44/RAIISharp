@@ -38,7 +38,8 @@ namespace RAIISharp
                 OwnershipRules.MultipleTryEntryPaths,
                 OwnershipRules.InvalidDispose,
                 OwnershipRules.InvalidOwnershipField,
-                OwnershipRules.OwnershipDefaultAssignment);
+                OwnershipRules.OwnershipDefaultAssignment,
+                OwnershipRules.OwnershipCopy);
 
         /// <inheritdoc />
         public override void Initialize(AnalysisContext context)

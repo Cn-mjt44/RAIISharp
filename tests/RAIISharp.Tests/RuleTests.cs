@@ -423,5 +423,98 @@ namespace RAIISharp.Tests
             "RAII0014@4",
             "RAII0007@7",
             "RAII0015@7");
+
+        [Fact]
+        public Task ReportsCopyOfOwnerInsideValidTry() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                void M()
+                {
+                    var a = new SD();
+                    try
+                    {
+                        var b = a;
+                        try { b.Use(); } finally { b.Dispose(); }
+                    }
+                    finally { a.Dispose(); }
+                }
+            }
+            """,
+            "RAII0016@10");
+
+        [Fact]
+        public Task ReportsCopyWhenReturningLocal() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            ref struct C : System.IDisposable
+            { public void Dispose() { }
+                SD Create()
+                {
+                    var d = new SD();
+                    return d;
+                }
+            }
+            """,
+            "RAII0005@7",
+            "RAII0011@8",
+            "RAII0016@8");
+
+        [Fact]
+        public Task ReportsCopyWhenReturningLocalFromValidTry() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            ref struct C : System.IDisposable
+            { public void Dispose() { }
+                SD Create()
+                {
+                    var d = new SD();
+                    try { return d; } finally { d.Dispose(); }
+                }
+            }
+            """,
+            "RAII0016@8");
+
+        [Fact]
+        public Task ReportsCopyFromRefParameter() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                void M(ref SD x)
+                {
+                    var b = x;
+                    try { b.Use(); } finally { b.Dispose(); }
+                }
+            }
+            """,
+            "RAII0016@7");
+
+        [Fact]
+        public Task RefReturnOfParameterIsNotReportedAsCopy() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            ref struct C : System.IDisposable
+            { public void Dispose() { }
+                ref readonly SD Identity(in SD d) => ref d;
+            }
+            """);
+
+        [Fact]
+        public Task FreshCreationReturnIsNotReportedAsCopy() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            ref struct C : System.IDisposable
+            { public void Dispose() { }
+                SD Create() => new SD();
+            }
+            """);
     }
 }

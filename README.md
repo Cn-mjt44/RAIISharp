@@ -11,7 +11,7 @@ method produces ownership through at most one channel.
 
 The check is deliberately structural. It validates the shape of ownership operations against
 Roslyn's control-flow regions rather than simulating every value through branches and loops. The
-15 rules listed below are the complete contract; in particular, there are no dedicated
+16 rules listed below are the complete contract; in particular, there are no dedicated
 use-after-move, leak, double-dispose or borrow-lifetime diagnostics.
 
 ## Tracked types
@@ -56,6 +56,7 @@ may not declare a field or auto-property of an ownership type (`RAII0014`).
 | `RAII0013` | Invalid dispose | The `finally` ends with a disposal, but it cannot be paired with a single acquisition of the same symbol. |
 | `RAII0014` | Member cannot hold an ownership value | A tracked ref struct declares a field or auto-property of an ownership type. |
 | `RAII0015` | Ownership value assigned default | `default` is assigned to an ownership slot. |
+| `RAII0016` | Ownership instance is copied | An existing ownership local, parameter or `this` is assigned to an owner slot or returned by value. |
 
 Every rule is enabled by default at **Warning** severity.
 
@@ -355,7 +356,7 @@ The implementation is described in more detail in
 * A single mistake can produce more than one diagnostic. For example, an unguarded local reports
   `RAII0005` at its acquisition and `RAII0011` at each later read.
 * Generated code is skipped. Code inside an `unsafe` member or block is skipped as well.
-* The analyzer ships 15 rules; their titles and severities are listed in
+* The analyzer ships 16 rules; their titles and severities are listed in
   [`AnalyzerReleases.Unshipped.md`](src/RAIISharp/AnalyzerReleases.Unshipped.md).
 
 ## Development

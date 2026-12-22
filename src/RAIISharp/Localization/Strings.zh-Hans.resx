@@ -147,6 +147,15 @@
   <data name="OwnershipDefaultAssignment.Description" xml:space="preserve">
     <value>所有权槽持有资源；用 default 清空它会在不释放的情况下丢弃资源。请先释放或转移该值。</value>
   </data>
+  <data name="OwnershipCopy.Title" xml:space="preserve">
+    <value>所有权实例被复制</value>
+  </data>
+  <data name="OwnershipCopy.Message" xml:space="preserve">
+    <value>所有权实例 '{0}' 被复制；所有权槽位必须接收新的所有权结果</value>
+  </data>
+  <data name="OwnershipCopy.Description" xml:space="preserve">
+    <value>已有的所有权符号（局部变量、参数或 this）被赋给所有权槽位或按值返回。副本与源共享同一资源，因此只有新创建的值或产生所有权的调用的结果才能初始化所有者。</value>
+  </data>
   <data name="Level.Owner" xml:space="preserve">
     <value>持有</value>
   </data>

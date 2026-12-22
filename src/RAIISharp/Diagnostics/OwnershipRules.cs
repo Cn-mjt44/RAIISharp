@@ -50,6 +50,9 @@ namespace RAIISharp.Diagnostics
 
         /// <summary>A default value is assigned to an ownership symbol.</summary>
         public const string OwnershipDefaultAssignment = "RAII0015";
+
+        /// <summary>An existing ownership symbol is copied into an owner slot or returned by value.</summary>
+        public const string OwnershipCopy = "RAII0016";
     }
 
     /// <summary>
@@ -104,6 +107,9 @@ namespace RAIISharp.Diagnostics
 
         internal static readonly DiagnosticDescriptor OwnershipDefaultAssignment =
             Create(OwnershipDiagnosticIds.OwnershipDefaultAssignment, "OwnershipDefaultAssignment", DiagnosticSeverity.Warning);
+
+        internal static readonly DiagnosticDescriptor OwnershipCopy =
+            Create(OwnershipDiagnosticIds.OwnershipCopy, "OwnershipCopy", DiagnosticSeverity.Warning);
 
         private static DiagnosticDescriptor Create(string id, string key, DiagnosticSeverity severity) =>
             new DiagnosticDescriptor(

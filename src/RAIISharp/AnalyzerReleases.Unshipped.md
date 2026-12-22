@@ -17,3 +17,4 @@ RAII0012 | RAIISharp.Ownership | Warning | Multiple try entry paths
 RAII0013 | RAIISharp.Ownership | Warning | Invalid dispose
 RAII0014 | RAIISharp.Ownership | Warning | Member cannot hold an ownership value
 RAII0015 | RAIISharp.Ownership | Warning | Ownership value assigned default
+RAII0016 | RAIISharp.Ownership | Warning | Ownership instance is copied
