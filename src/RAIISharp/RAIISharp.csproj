@@ -13,14 +13,14 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <PackageId>RAIISharp</PackageId>
-    <Description>Rust-inspired ownership analysis for disposable ref structs.</Description>
+    <Description>Structural Roslyn analyzer that enforces explicit ownership and deterministic disposal rules for disposable ref structs.</Description>
     <PackageTags>roslyn;analyzer;ref-struct;idisposable;ownership;raii;compile-time</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- The package is analyzer-only: the assembly ships under analyzers/ and is loaded by the
          compiler, never copied to the consumer's output. -->
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <!-- <NoWarn>$(NoWarn);NU5128</NoWarn> -->
   </PropertyGroup>
 
   <ItemGroup>
