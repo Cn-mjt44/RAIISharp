@@ -109,7 +109,7 @@
     <value>'{0}' 不是有效的引用源</value>
   </data>
   <data name="InvalidRefSource.Description" xml:space="preserve">
-    <value>只有当前受有效释放 try 保护的符号才能作为引用源。所有权类型的字段或自动属性从不处于这种保护中，因此引用它们无效。</value>
+    <value>只有登记在当前释放 try 区域中的符号才能作为引用源。finally 中的释放调用本身例外，该区域内的其他引用均无效；所有权类型的字段或自动属性从不处于保护中，因此引用它们无效。</value>
   </data>
   <data name="MultipleTryEntryPaths.Title" xml:space="preserve">
     <value>释放 try 有多个入口路径</value>

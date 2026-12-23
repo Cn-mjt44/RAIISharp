@@ -286,6 +286,23 @@ namespace RAIISharp.Tests
             "RAII0010@7");
 
         [Fact]
+        public Task UseAfterDisposeInFinallyIsReported() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                void M()
+                {
+                    var d = new SD();
+                    try { d.Use(); }
+                    finally { d.Dispose(); d.Use(); }
+                }
+            }
+            """,
+            "RAII0011@9");
+
+        [Fact]
         public Task ReportsInvalidRefSource() => Verify.DiagnosticsAsync(
             """
             using Helpers;

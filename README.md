@@ -51,7 +51,7 @@ may not declare a field or auto-property of an ownership type (`RAII0014`).
 | `RAII0008` | Ownership result reference level mismatch | An ownership result is used at a weaker reference level than the context requires. |
 | `RAII0009` | Ownership result is not assigned to a symbol | A by-value ownership result is used without being assigned to a symbol. |
 | `RAII0010` | Invalid ref assignment target | A `ref` assignment does not rebind a tracked ref local. |
-| `RAII0011` | Invalid ref source | A tracked symbol is read while it is not guarded by a valid releasing `try`, or a field/auto-property of an ownership type is read. |
+| `RAII0011` | Invalid ref source | A tracked symbol is read outside its releasing `try` (the releasing `Dispose` in `finally` is exempt), or a field/auto-property of an ownership type is read. |
 | `RAII0012` | Multiple try entry paths | A releasing `try` has more than one entry path, or an entry path does not end with the acquisition of the disposed symbol. |
 | `RAII0013` | Invalid dispose | The `finally` ends with a disposal, but it cannot be paired with a single acquisition of the same symbol. |
 | `RAII0014` | Member cannot hold an ownership value | A tracked ref struct declares a field or auto-property of an ownership type. |
@@ -342,8 +342,9 @@ The implementation is described in more detail in
 
 * The analysis is structural and region-based. It validates where ownership operations sit and
   what shape they form; it does not track ownership or borrow state through joins, loops or method
-  calls. There is no diagnostic for use-after-dispose, use-after-move, resource leaks or double
-  dispose as such, and no borrow-lifetime inference.
+  calls. There is no dedicated use-after-dispose, use-after-move, resource leak or double-dispose
+  rule and no borrow-lifetime inference; using a symbol after its `finally` dispose is still an
+  invalid ref source (`RAII0011`).
 * A by-value ownership input is rejected rather than interpreted as a move or a copy. A by-value
   ownership result, however, is legal, but it has to be assigned to a symbol so the analysis can
   follow it.

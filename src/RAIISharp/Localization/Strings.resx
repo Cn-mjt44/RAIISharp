@@ -109,7 +109,7 @@
     <value>'{0}' is not a valid reference source</value>
   </data>
   <data name="InvalidRefSource.Description" xml:space="preserve">
-    <value>Only a symbol that is currently guarded by a valid releasing try can be used as a reference source. A field or auto-property of an ownership value is never guarded, so referencing it is not valid.</value>
+    <value>Only a symbol registered in the current releasing try region can be used as a reference source. The releasing dispose call in the finally block is exempt; any other reference there is invalid. A field or auto-property of an ownership value is never guarded, so referencing it is not valid.</value>
   </data>
   <data name="MultipleTryEntryPaths.Title" xml:space="preserve">
     <value>Multiple try entry paths</value>

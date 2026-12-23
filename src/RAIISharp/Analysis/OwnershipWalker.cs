@@ -51,7 +51,7 @@ namespace RAIISharp.Analysis
         private static Location LocationOf(IOperation? operation) =>
             operation?.Syntax.GetLocation() ?? Location.None;
 
-        private static IOperation Unwrap(IOperation operation)
+        private static IOperation? Unwrap(IOperation? operation)
         {
             while (true)
             {
@@ -317,7 +317,7 @@ namespace RAIISharp.Analysis
 
 
             int childIndex = 0;
-            for(int blockIndex = region.FirstBlockOrdinal; blockIndex <= region.LastBlockOrdinal;)
+            for(int blockIndex = region.FirstBlockOrdinal; blockIndex <= region.LastBlockOrdinal; blockIndex++)
             {
                 if (childIndex < region.NestedRegions.Length)
                 {
@@ -345,14 +345,13 @@ namespace RAIISharp.Analysis
                         {
                             currentValidSymbolInfos.Remove(currentInfo.Item1);
                         }
-                        blockIndex = child.LastBlockOrdinal + 1;
+                        blockIndex = child.LastBlockOrdinal;
                         childIndex ++;
                         continue;
                     }
                 }
                 var block = _graph.Blocks[blockIndex];
                 AnalyzeBlock(block, nestedLevelOfLocals, currentValidSymbolInfos);
-                blockIndex++;
             }
             foreach(var local in region.Locals)
             {
@@ -695,6 +694,14 @@ namespace RAIISharp.Analysis
             {
                 operation = Unwrap(declaration.Expression);
             }
+            // The releasing dispose in a finally runs after the protected try region, so its
+            // symbol is no longer registered there. The dispose itself is still the operation
+            // that releases the symbol and is validated by the ownership-operation classifier.
+            if (operation is IInvocationOperation disposeInvocation
+                && OwnershipSymbolInfoOfRegion.Values.Any(valid => ReferenceEquals(valid.Item3, disposeInvocation)))
+            {
+                return;
+            }
             // invoke method
             if (operation is IArgumentOperation argument)
             {
@@ -829,12 +836,10 @@ namespace RAIISharp.Analysis
                 return null;
             }
             var firstOne = disposes[0];
-            var srcOptsLength = finallyEntryBolck.Operations.Length;
+            var operation = finallyEntryBolck.Operations.Length > 0 ? finallyEntryBolck.Operations[0] : finallyEntryBolck.BranchValue;
+            operation = Unwrap(operation);
             
-            if (firstOne.dispose == null
-                || (srcOptsLength > 0 && firstOne.dispose != Unwrap(finallyEntryBolck.Operations[srcOptsLength - 1]))
-                || (srcOptsLength <= 0 && (finallyEntryBolck.BranchValue == null || Unwrap(finallyEntryBolck.BranchValue) != firstOne.dispose))
-                )
+            if (firstOne.dispose == null || firstOne.dispose != operation)
             {
                 return null;
             }
@@ -911,7 +916,7 @@ namespace RAIISharp.Analysis
                     var info = GetOwnershipSymbolInfoOf(region);
                     if(info != null)
                     {
-                        ownershipSymbolInfoOfRegion[region.EnclosingRegion!] = info.Value;
+                        ownershipSymbolInfoOfRegion[region] = info.Value;
                     }
                     foreach(var child in region.NestedRegions)
                     {

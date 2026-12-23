@@ -149,6 +149,8 @@ AnalyzeTypeFields（NamedType 符号动作）
 * 普通赋值的**值**会被检查，目标由收集阶段检查。
 * 读取一个非 ref 局部变量或 `out` 参数时，它必须登记在当前有效的所有权区域中，否则
   `RAII0011`。
+* 有效符号只登记在 `try` 区域中。`finally` 中的释放调用本身不按引用源检查；`finally` 中的
+  其他读取（包括释放之后调用该对象的方法）会报告 `RAII0011`。
 * 读取被跟踪类型的字段或自动属性总是 `RAII0011`。
 * 其余子操作递归检查。
 
@@ -186,7 +188,7 @@ getter / setter 没有隐式后备字段，其方法体按普通访问器分析�
 | `RAII0008` | `CheckArgumentLevel`、接收者检查、`GetOutSymbolFromMethodCall` |
 | `RAII0009` | `GetOutSymbolFromMethodCall` |
 | `RAII0010` | `CheckAllOwnershipSymbolReferenceOperation` 的 ref 赋值分支 |
-| `RAII0011` | `CheckAllOwnershipSymbolReferenceOperation` 的局部变量、字段和自动属性分支 |
+| `RAII0011` | `CheckAllOwnershipSymbolReferenceOperation` 的局部变量、字段和自动属性分支，以及 `finally` 中合法释放调用的豁免 |
 | `RAII0012`、`RAII0013` | `GetOwnershipSymbolInfoOf` |
 | `RAII0014` | `DisposableOwnershipAnalyzer.AnalyzeTypeFields` |
 | `RAII0015` | 赋值收集处对 `default` 值的检查 |
