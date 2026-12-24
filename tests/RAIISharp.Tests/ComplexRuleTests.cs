@@ -81,6 +81,29 @@ namespace RAIISharp.Tests
             """);
 
         [Fact]
+        public Task UsingAssignmentWithArgumentLocalKeepsTheAssignedSlot() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                static SD Make(int seed) => new SD();
+
+                void M()
+                {
+                    var d = new SD();
+                    try { }
+                    finally
+                    {
+                        d.Dispose();
+                        int seed = 1;
+                        using (d = Make(seed)) { }
+                    }
+                }
+            }
+            """);
+
+        [Fact]
         public Task UsingDeclarationIsAValidScope() => Verify.DiagnosticsAsync(
             """
             using Helpers;

@@ -943,6 +943,13 @@ namespace RAIISharp.Analysis
                 Dictionary<CaptureId, ISymbol> ownershipSymbolOfCaptureId = new Dictionary<CaptureId, ISymbol>();
                 void scan(IOperation operation, CaptureId? id = null)
                 {
+                    // The first symbol found under a capture wins: an assignment yields its target
+                    // before its value, so an argument local inside the value must not replace it.
+                    if (id != null && ownershipSymbolOfCaptureId.ContainsKey(id.Value))
+                    {
+                        return;
+                    }
+
                     CaptureId? current = id;
                     if(operation is IFlowCaptureOperation flowCapture)
                     {
