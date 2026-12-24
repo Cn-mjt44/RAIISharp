@@ -952,18 +952,18 @@ namespace RAIISharp.Analysis
                     {
                         scan(child, current);
                     }
-                    if(current == null)
+                    if(id == null)
                     {
                         return;
                     }
                     if(operation is ILocalReferenceOperation local && local.Local.RefKind == RefKind.None)
                     {
-                        ownershipSymbolOfCaptureId[current.Value] = local.Local;
+                        ownershipSymbolOfCaptureId[id.Value] = local.Local;
                         return;
                     }
                     if(operation is IParameterReferenceOperation parameter && parameter.Parameter.RefKind == RefKind.Out)
                     {
-                        ownershipSymbolOfCaptureId[current.Value] = parameter.Parameter;
+                        ownershipSymbolOfCaptureId[id.Value] = parameter.Parameter;
                         return;
                     }
                 }

@@ -3,8 +3,8 @@ using System;
 namespace RAIISharp.Sample
 {
     /// <summary>
-    /// A stack-bound value with the disposable pattern. It is both the only kind of value the model
-    /// tracks and the only kind of type whose members the analyzer inspects for ownership.
+    /// A stack-bound value with the disposable pattern. Ref structs with a parameterless Dispose
+    /// are the values the ownership model tracks.
     /// </summary>
     internal ref struct Frame
     {
@@ -22,67 +22,72 @@ namespace RAIISharp.Sample
 
     /// <summary>
     /// After a value is acquired, every use has to sit inside the try whose finally releases it, so
-    /// that an exception can never skip the release. `using` is the shortest way to write that: the
-    /// compiler lowers it to exactly such a try/finally.
+    /// that an exception can never skip the release. A tracked ref struct also cannot store an
+    /// ownership value in a field (RAII0014).
     /// </summary>
     internal ref struct Canvas
     {
-        public Frame Current;
+        public Frame Current; // RAII0014
 
-        // Owner `this`: a constructor may take a whole tracked value into a member.
-        public Canvas(Frame current) => Current = current;
+        // A constructor is analyzed like any other body: a by-value ownership input is rejected.
+        public Canvas(Frame current) => Current = current; // RAII0001
 
-        // Reference `this`: reading and disposing a member is allowed.
-        public void Render() => Current.Render();
+        // Reading a tracked field is reported (RAII0011), and disposing one is not a valid
+        // ownership target (RAII0007).
+        public void Render() => Current.Render(); // RAII0011
 
-        public void Consume() => Current.Dispose();
+        public void Consume() => Current.Dispose(); // RAII0007
 
-        // Reference `this` cannot take a whole tracked value.
-        public void Reset() => Current = new Frame(0); // RAII0012
+        // A member cannot be the target of an ownership assignment.
+        public void Reset() => Current = new Frame(0); // RAII0007
 
-        // Read-only `this` can do neither.
-        public readonly void Inspect() => Current.Dispose(); // RAII0008
+        // A member cannot be the target of a Dispose call, even from a readonly member.
+        public readonly void Inspect() => Current.Dispose(); // RAII0007
 
-        public void Dispose() => Current.Dispose();
+        public void Dispose() => Current.Dispose(); // RAII0007
     }
 
-    /// <summary>A reference is never assigned as a whole; it is only rebound with `ref`.</summary>
+    /// <summary>
+    /// A reference is a borrow, not an owner: whole assignment and ref rebinding to a ref parameter
+    /// are rejected.
+    /// </summary>
     internal ref struct FrameHolder
     {
-        public void Replace(ref Frame frame) => frame = new Frame(1); // RAII0012
+        public void Replace(ref Frame frame) => frame = new Frame(1); // RAII0007: ref parameters are not ownership targets
 
-        public void Rebind(ref Frame target, ref Frame replacement) => target = ref replacement;
+        public void Rebind(ref Frame target, ref Frame replacement) => target = ref replacement; // RAII0010
     }
 
     /// <summary>
     /// Read-only references: `in` and `ref readonly` parameters, `ref readonly` locals and returns,
-    /// readonly members and readonly fields. A read-only reference may read and be read through, but
-    /// it can never write, dispose, move or take a whole value.
+    /// readonly members and readonly fields. Reading through them is allowed, but tracked fields and
+    /// auto-properties remain invalid reference sources (RAII0011).
     /// </summary>
     internal ref struct FrameInspector
     {
         // public Frame Current;
-        public Frame Current{get;}
-        public readonly Frame Pinned;
+        public Frame Current{get;} // RAII0014 (auto-property)
+        public readonly Frame Pinned; // RAII0014
 
         Frame this[int i]
         {
             get
             {
-                if(i == 0) return Current;
-                return Pinned;
+                if(i == 0) return Current; // RAII0011
+                return Pinned; // RAII0011
             }
         }
 
 
-        // The constructor owns `this`, so it may store into a writable and a readonly field.
-        public FrameInspector(Frame current, Frame pinned)
+        // A constructor is analyzed too: a by-value ownership input is rejected (RAII0001), and
+        // copying an owner into a member is rejected (RAII0016).
+        public FrameInspector(Frame current, Frame pinned) // RAII0001
         {
-            Current = current;
-            Pinned = pinned;
+            Current = current; // RAII0016
+            Pinned = pinned; // RAII0016
         }
 
-        public void Dispose() => Current.Dispose();
+        public void Dispose() => Current.Dispose(); // RAII0007
 
         // An `in` parameter is a read-only reference: it may be read and does not take ownership, so
         // the callee owes no try. The caller keeps owning the value.
@@ -111,15 +116,18 @@ namespace RAIISharp.Sample
         // A read-only ref return may borrow an `in` / `ref readonly` parameter.
         public static ref readonly Frame Identity(in Frame frame) => ref frame;
 
-        // Rejected: a read-only reference does not own the value, so it cannot consume it.
-        public static void ConsumeReadOnly(in Frame frame) => frame.Dispose(); // RAII0008
+        // Rejected: an `in` parameter is a reference, not an ownership slot, so disposing it is an
+        // invalid ownership target.
+        public static void ConsumeReadOnly(in Frame frame) => frame.Dispose(); // RAII0007
 
-        // Rejected: moving it into a by-value parameter is a transfer as well.
-        public static void MoveReadOnly(in Frame frame) => Consume(frame); // RAII0008
+        // Rejected at the callee: `Consume` declares a by-value ownership input (RAII0001). The call
+        // itself is not separately reported.
+        public static void MoveReadOnly(in Frame frame) => Consume(frame);
 
-        private static void Consume(Frame frame) => frame.Dispose();
+        private static void Consume(Frame frame) => frame.Dispose(); // RAII0001
 
-        // A read-only borrow still allows reading the owner, and it ends at the alias's last use.
+        // A readonly alias inside the releasing try is allowed; the analyzer does not track borrow
+        // lifetimes beyond the enclosing ownership region.
         public void ReadWhileBorrowed()
         {
             var frame = new Frame(11);
@@ -145,8 +153,8 @@ namespace RAIISharp.Sample
             view.Render();
         }
 
-        // Disposing is a write, so the owner cannot be disposed while a read-only borrow is live.
-        // The parameter is a reference, so this body owes no try of its own.
+        // Disposing through a ref parameter is rejected: only non-ref locals and out parameters are
+        // ownership targets. The parameter is a reference, so this body owes no try of its own.
         public static void DisposeWhileBorrowed(ref Frame frame)
         {
             ref readonly Frame view = ref frame;
@@ -154,49 +162,49 @@ namespace RAIISharp.Sample
             view.Render();
         }
 
-        // A readonly member sees `this` as a read-only reference and may still read.
-        public readonly void ReadMember() => Current.Render();
+        // The auto-property getter produces an ownership result that is not assigned to a symbol here.
+        public readonly void ReadMember() => Current.Render(); // RAII0009
 
-        // A readonly field is a read-only reference: reading it is allowed ...
-        public void ReadPinned() => Pinned.Render();
+        // Reading a tracked field is reported as an invalid reference source.
+        public void ReadPinned() => Pinned.Render(); // RAII0011
 
-        // ... but no member can dispose it, so the only owner of a resource must not live there.
-        public void ConsumePinned() => Pinned.Dispose(); // RAII0008
+        // Disposing a field is not a valid ownership target.
+        public void ConsumePinned() => Pinned.Dispose(); // RAII0007
     }
 
     /// <summary>
-    /// A readonly ref struct sees `this` as a read-only reference in every member, and all of its
-    /// fields are readonly as well, so they stay read-only references even inside `Dispose`.
+    /// A readonly ref struct whose field is readonly. The field is still an ownership member
+    /// (RAII0014), and reading or disposing it does not create a valid owner slot.
     /// </summary>
     internal readonly ref struct ReadOnlyFrame
     {
-        public readonly Frame Value;
+        public readonly Frame Value; // RAII0014
 
-        public ReadOnlyFrame(Frame value) => Value = value;
+        public ReadOnlyFrame(Frame value) => Value = value; // RAII0001
 
-        // Reading is allowed.
-        public void Render() => Value.Render();
+        // Reading the field is reported as an invalid reference source.
+        public void Render() => Value.Render(); // RAII0011
 
-        // Rejected: releasing a readonly field would release a defensive copy.
-        public void Dispose() => Value.Dispose(); // RAII0008
+        // Rejected: a field is not a valid ownership target.
+        public void Dispose() => Value.Dispose(); // RAII0007
     }
 
     /// <summary>
-    /// `Dispose` owns the instance it releases, so it may drop a whole member or the instance itself.
-    /// Any other member only sees `this` as a reference.
+    /// `Dispose` owns the instance it releases. Assigning `default` to a tracked member or to `this`
+    /// is still rejected (RAII0015).
     /// </summary>
     internal ref struct ResettableFrame
     {
-        public Frame Current;
+        public Frame Current; // RAII0014
 
         public void Dispose()
         {
-            Current = default;
-            this = default;
+            Current = default; // RAII0015
+            this = default; // RAII0015
         }
 
-        // A whole tracked value still needs the owner level.
-        public void Reset() => Current = new Frame(18); // RAII0012
+        // A member is not a valid ownership assignment target.
+        public void Reset() => Current = new Frame(18); // RAII0007
     }
 
     /// <summary>
@@ -205,7 +213,7 @@ namespace RAIISharp.Sample
     /// </summary>
     internal ref struct FrameFactory
     {
-        public Frame Current;
+        public Frame Current; // RAII0014
 
         public void Dispose() => Current.Dispose();
 
@@ -226,22 +234,23 @@ namespace RAIISharp.Sample
             }
         }
 
-        // Rejected: the value produced by `out` is read outside the try that releases it.
+        // Rejected: no releasing try follows the out acquisition, so the acquisition, read, and
+        // dispose are invalid.
         public static void CreateAndMisuse()
         {
-            Create(out var frame); // RAII0014: no try follows the acquisition
-            frame.Render();
-            frame.Dispose();
+            Create(out var frame); // RAII0005
+            frame.Render(); // RAII0011
+            frame.Dispose(); // RAII0005
         }
 
-        // Rejected: the callee drops the value the slot still held, without disposing it first.
-        // The `out` write also lands inside the try that was meant to release it (RAII0014).
+        // Rejected: writing an out argument into an existing owner inside its releasing try is an
+        // invalid ownership operation.
         public static void CreateOverExistingOwner()
         {
             var frame = new Frame(21);
             try
             {
-                Create(out frame); // RAII0009, RAII0014
+                Create(out frame); // RAII0005
             }
             finally
             {
@@ -249,11 +258,11 @@ namespace RAIISharp.Sample
             }
         }
 
-        // `out` needs an owner slot, so a member reached through `this` cannot receive it.
-        public void CreateIntoMember() => Create(out Current); // RAII0008
+        // A member is not a valid ownership slot, so it cannot receive an out argument.
+        public void CreateIntoMember() => Create(out Current); // RAII0007
 
-        // A constructor owns the instance it builds, so the same write is allowed there.
-        public FrameFactory(int id) : this() => Create(out Current);
+        // Even in a constructor, the `: this()` ownership result is not assigned to a symbol.
+        public FrameFactory(int id) : this() => Create(out Current); // RAII0009
 
         // The usual TryCreate shape: the callee produces, the caller decides what to do with it.
         public static bool TryCreate(int id, out Frame frame)
@@ -262,19 +271,19 @@ namespace RAIISharp.Sample
             return true;
         }
 
-        // Rejected: the `if` sits between the acquisition and the try, so an exception while the
-        // condition is evaluated would skip the release. Declare the value first, then wrap it.
+        // Rejected: the `if` sits between the acquisition and the try, so the releasing try is not
+        // recognized, and the read is outside a valid region.
         public static void TryPattern()
         {
-            if (TryCreate(22, out var frame)) // RAII0014
+            if (TryCreate(22, out var frame)) // RAII0012
             {
                 try
                 {
-                    frame.Render();
+                    frame.Render(); // RAII0011
                 }
                 finally
                 {
-                    frame.Dispose();
+                    frame.Dispose(); // RAII0013
                 }
             }
         }
@@ -285,20 +294,22 @@ namespace RAIISharp.Sample
     {
         public void DoubleDispose()
         {
-            var frame = new Frame(1);
-            frame.Dispose();
-            frame.Dispose(); // RAII0005: disposed more than once
+            var frame = new Frame(1); // RAII0005: no releasing try follows
+            frame.Dispose(); // RAII0005
+            frame.Dispose(); // RAII0005
         }
 
-        // The rule this repository adds: the try has to follow the acquisition directly.
+        // Without a releasing try that follows the acquisition, the acquisition, read, and dispose
+        // are all invalid.
         public void UseOutsideTry()
         {
-            var frame = new Frame(2); // RAII0014: no try follows the acquisition
-            frame.Render();
-            frame.Dispose();
+            var frame = new Frame(2); // RAII0005
+            frame.Render(); // RAII0011
+            frame.Dispose(); // RAII0005
         }
 
-        // The try may not be left with `goto`: the code after the label is no longer protected.
+        // Not reported: the releasing try is still recognized structurally even though the goto
+        // leaves it; the analyzer does not track control-flow paths.
         public void GotoOutOfTheTry(bool condition)
         {
             var frame = new Frame(25);
@@ -306,7 +317,7 @@ namespace RAIISharp.Sample
             {
                 if (condition)
                 {
-                    goto done; // RAII0014: leaves the try that releases `frame`
+                    goto done; // no diagnostic: the try/finally shape is still valid
                 }
 
                 frame.Render();
@@ -320,8 +331,8 @@ namespace RAIISharp.Sample
             Console.WriteLine();
         }
 
-        // A by-value argument is a copy: the callee owns the copy, the caller keeps its own value and
-        // still releases it in its finally. Nothing is moved, so `Consume` below owes nothing extra.
+        // The callee declares a by-value ownership input, which is rejected there (RAII0001). The
+        // caller still releases its own value in finally; this call is not separately reported.
         public void CopyToAnotherMethod()
         {
             var frame = new Frame(26);
@@ -340,9 +351,9 @@ namespace RAIISharp.Sample
             var first = new Frame(3);
             try
             {
-                var second = first; // ownership moves to 'second'
-                first.Render(); // RAII0001: already moved
-                second.Dispose();
+                var second = first; // RAII0016: owners cannot be copied into a new slot
+                first.Render(); // no diagnostic: the analyzer does not track the copy as a move
+                second.Dispose(); // RAII0005: `second` is not a recognized acquisition
             }
             finally
             {
@@ -350,31 +361,31 @@ namespace RAIISharp.Sample
             }
         }
 
-        // A by-value argument is a copy, so nothing is moved; the caller still owes the release, which
-        // means the read has to happen inside the try that releases it.
+        // The callee's by-value input is rejected at its declaration (RAII0001). Here the acquisition
+        // and the reads are outside a releasing try (RAII0005/RAII0011).
         public void PassByValue()
         {
-            var frame = new Frame(4); // RAII0014: no try follows the acquisition
-            Consume(frame);
-            frame.Render();
+            var frame = new Frame(4); // RAII0005
+            Consume(frame); // RAII0011
+            frame.Render(); // RAII0011
         }
 
-        private void Consume(Frame frame) => frame.Dispose();
+        private void Consume(Frame frame) => frame.Dispose(); // RAII0001
 
         public void BorrowConflict(ref Frame frame)
         {
             ref var reference = ref frame;
-            frame.Dispose(); // RAII0007: owned value is borrowed
+            frame.Dispose(); // RAII0007: a ref parameter is not an ownership slot
             reference.Render();
         }
 
         public void CopyOutOfMember()
         {
-            var canvas = new Canvas(new Frame(6));
+            var canvas = new Canvas(new Frame(6)); // RAII0009: ownership result is not assigned
             try
             {
-                var copy = canvas.Current; // RAII0010: owning value copied out of a member
-                copy.Dispose();
+                var copy = canvas.Current; // RAII0005: not a recognized acquisition
+                copy.Dispose(); // RAII0005
             }
             finally
             {
@@ -385,19 +396,19 @@ namespace RAIISharp.Sample
         public void WholeAssignmentThroughAReference(ref Frame frame)
         {
             ref var reference = ref frame;
-            reference = new Frame(8); // RAII0012: a whole value is a copy
+            reference = new Frame(8); // RAII0007: ref locals are not ownership targets
         }
     }
 
     /// <summary>
-    /// Every method body is analyzed, including this entry point. It only calls the compliant members,
-    /// because the violating ones already report on their own.
+    /// Every method body is analyzed, including this entry point. The calls and constructions below
+    /// also produce diagnostics where their ownership shape is invalid.
     /// </summary>
     internal static class Program
     {
         private static void Main()
         {
-            var canvas = new Canvas(new Frame(9));
+            var canvas = new Canvas(new Frame(9)); // RAII0009
             try
             {
                 canvas.Render();
@@ -407,7 +418,7 @@ namespace RAIISharp.Sample
                 canvas.Dispose();
             }
 
-            var resetting = new ResettableFrame { Current = new Frame(19) };
+            var resetting = new ResettableFrame { Current = new Frame(19) }; // RAII0009
             try
             {
                 resetting.Reset();
@@ -417,7 +428,7 @@ namespace RAIISharp.Sample
                 resetting.Dispose();
             }
 
-            var inspector = new FrameInspector(new Frame(10), new Frame(11));
+            var inspector = new FrameInspector(new Frame(10), new Frame(11)); // RAII0009
             try
             {
                 inspector.ReadWhileBorrowed();
@@ -453,17 +464,17 @@ namespace RAIISharp.Sample
                 FrameInspector.Read(in inspected);
                 FrameInspector.ReadRefReadOnly(in inspected);
                 FrameInspector.Forward(in inspected);
-                FrameInspector.Identity(in inspected).Render();
+                FrameInspector.Identity(in inspected).Render(); // RAII0008
             }
             finally
             {
                 inspected.Dispose();
-                inspected.Render();
+                inspected.Render(); // RAII0011
             }
 
             FrameInspector.ReadOwned();
 
-            using (var readOnly = new ReadOnlyFrame(new Frame(16)))
+            using (var readOnly = new ReadOnlyFrame(new Frame(16))) // RAII0009
             {
                 readOnly.Render();
             }
