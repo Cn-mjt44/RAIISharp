@@ -458,7 +458,11 @@ namespace RAIISharp.Sample
             finally
             {
                 inspected.Dispose();
-                inspected.Render();
+            }
+
+            using(inspected = new Frame(12))
+            {
+                
             }
 
             FrameInspector.ReadOwned();

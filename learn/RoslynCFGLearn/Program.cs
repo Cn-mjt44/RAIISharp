@@ -20,7 +20,7 @@ namespace Demo;
 // Support types
 // ---------------------------------------------------------------------------
 
-public struct Tracker : IDisposable
+public struct Tracker
 {
     public void Dispose() { }
 }
@@ -254,7 +254,9 @@ public static class Resources
 
     public static int UsingStatement()
     {
-        using (var tracker = new Tracker()) { return 1; }
+        var tracker = new Tracker();
+        tracker.Dispose();
+        using (tracker = new Tracker()) { return 1; }
     }
 
     public static int UsingDeclaration()
@@ -974,6 +976,7 @@ Dictionary<string, object?> BuildOperation(ControlFlowGraph cfg, IOperation oper
     {
         ["info"] = Lines(info),
     };
+    result["type"] = operation.GetType().ToString();
     // Synthesized by the CFG lowering: `src` is the construct it came from, not an operation you can point at.
     if(operation.IsImplicit)
     {

@@ -51,7 +51,7 @@ namespace RAIISharp.Analysis
         private static Location LocationOf(IOperation? operation) =>
             operation?.Syntax.GetLocation() ?? Location.None;
 
-        private static IOperation? Unwrap(IOperation? operation)
+        private static IOperation Unwrap(IOperation operation)
         {
             while (true)
             {
@@ -60,9 +60,19 @@ namespace RAIISharp.Analysis
                     operation = statement.Operation;
                     continue;
                 }
+                if (operation is IDeclarationExpressionOperation declaration)
+                {
+                    operation = declaration.Expression;
+                    continue;
+                }
                 if (operation is IConversionOperation conversion)
                 {
                     operation = conversion.Operand;
+                    continue;
+                }
+                if (operation is IFlowCaptureOperation capture)
+                {
+                    operation = capture.Value;
                     continue;
                 }
                 return operation;
@@ -461,11 +471,11 @@ namespace RAIISharp.Analysis
             }
 
             operation = Unwrap(operation);
-            while (operation is IDeclarationExpressionOperation declaration)
+            if(operation is IFlowCaptureReferenceOperation flowCapture
+                && OwnershipSymbolOfCaptureId.TryGetValue(flowCapture.Id, out var captureSymbol))
             {
-                operation = Unwrap(declaration.Expression);
+                return captureSymbol;
             }
-
             if(operation is ILocalReferenceOperation local && local.Local.RefKind == RefKind.None)
             {
                 return local.Local;
@@ -518,10 +528,6 @@ namespace RAIISharp.Analysis
                 return result;
             }
             operation = Unwrap(operation);
-            while (operation is IDeclarationExpressionOperation declaration)
-            {
-                operation = Unwrap(declaration.Expression);
-            }
             if (isReturnOrAssigned && (operation is ILocalReferenceOperation || operation is IParameterReferenceOperation || operation is IInstanceReferenceOperation))
             {
                 _report(Diagnostic.Create(
@@ -690,10 +696,6 @@ namespace RAIISharp.Analysis
                 return;
             }
             operation = Unwrap(operation);
-            while (operation is IDeclarationExpressionOperation declaration)
-            {
-                operation = Unwrap(declaration.Expression);
-            }
             // The releasing dispose in a finally runs after the protected try region, so its
             // symbol is no longer registered there. The dispose itself is still the operation
             // that releases the symbol and is validated by the ownership-operation classifier.
@@ -836,7 +838,7 @@ namespace RAIISharp.Analysis
                 return null;
             }
             var firstOne = disposes[0];
-            var operation = finallyEntryBolck.Operations.Length > 0 ? finallyEntryBolck.Operations[0] : finallyEntryBolck.BranchValue;
+            var operation = finallyEntryBolck.Operations.Length > 0 ? finallyEntryBolck.Operations[0] : finallyEntryBolck.BranchValue ?? throw new NullReferenceException(nameof(finallyEntryBolck.BranchValue));
             operation = Unwrap(operation);
             
             if (firstOne.dispose == null || firstOne.dispose != operation)
@@ -925,6 +927,58 @@ namespace RAIISharp.Analysis
                 }
                 Scan(_graph.Root);
                 return _ownershipSymbolInfoOfRegion = new (ownershipSymbolInfoOfRegion);
+            }
+        }
+
+        private ReadOnlyDictionary<CaptureId, ISymbol>? _ownershipSymbolOfCaptureId = null;
+
+        private ReadOnlyDictionary<CaptureId, ISymbol> OwnershipSymbolOfCaptureId
+        {
+            get
+            {
+                if(_ownershipSymbolOfCaptureId != null)
+                {
+                    return _ownershipSymbolOfCaptureId;
+                }
+                Dictionary<CaptureId, ISymbol> ownershipSymbolOfCaptureId = new Dictionary<CaptureId, ISymbol>();
+                void scan(IOperation operation, CaptureId? id = null)
+                {
+                    CaptureId? current = id;
+                    if(operation is IFlowCaptureOperation flowCapture)
+                    {
+                        current = flowCapture.Id;
+                    }
+                    foreach(var child in operation.ChildOperations)
+                    {
+                        scan(child, current);
+                    }
+                    if(current == null)
+                    {
+                        return;
+                    }
+                    if(operation is ILocalReferenceOperation local && local.Local.RefKind == RefKind.None)
+                    {
+                        ownershipSymbolOfCaptureId[current.Value] = local.Local;
+                        return;
+                    }
+                    if(operation is IParameterReferenceOperation parameter && parameter.Parameter.RefKind == RefKind.Out)
+                    {
+                        ownershipSymbolOfCaptureId[current.Value] = parameter.Parameter;
+                        return;
+                    }
+                }
+                foreach(var block in _graph.Blocks)
+                {
+                    foreach(var operation in block.Operations)
+                    {
+                        scan(operation);
+                    }
+                    if(block.BranchValue != null)
+                    {
+                        scan(block.BranchValue);
+                    }
+                }
+                return _ownershipSymbolOfCaptureId = new ReadOnlyDictionary<CaptureId, ISymbol>(ownershipSymbolOfCaptureId);
             }
         }
 

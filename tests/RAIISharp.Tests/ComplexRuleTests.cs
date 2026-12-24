@@ -61,6 +61,26 @@ namespace RAIISharp.Tests
             """);
 
         [Fact]
+        public Task UsingAssignmentInsideReleasingFinallyIsAValidScope() => Verify.DiagnosticsAsync(
+            """
+            using Helpers;
+
+            struct C : System.IDisposable
+            { public void Dispose() { }
+                void M()
+                {
+                    var d = new SD();
+                    try { }
+                    finally
+                    {
+                        d.Dispose();
+                        using (d = new SD()) { }
+                    }
+                }
+            }
+            """);
+
+        [Fact]
         public Task UsingDeclarationIsAValidScope() => Verify.DiagnosticsAsync(
             """
             using Helpers;
