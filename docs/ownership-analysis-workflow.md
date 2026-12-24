@@ -105,7 +105,7 @@ AnalyzeTypeFields（NamedType 符号动作）
 
 ### 5.1 收集和归类所有权操作
 
-`GetAllOwnershipSymbolAssigmentOrDisposeOperation` 递归扫描块的操作和分支值，识别：
+`GetAllOwnershipSymbolAssignmentOrDisposeOperation` 递归扫描块的操作和分支值，识别：
 
 * 目标的类型被跟踪的赋值：
   * 值为 `default` → `RAII0015`；
@@ -165,7 +165,7 @@ AnalyzeTypeFields（NamedType 符号动作）
 Walker 不扫描 `BasicBlock` 或整个区域来判断它们是否属于 `unsafe`，因为那样会对同一批块反复
 扫描，代价过高。`IsInUnsafeContext` 改为在遍历操作时检查其语法祖先：
 
-* `GetAllOwnershipSymbolAssigmentOrDisposeOperation` 和
+* `GetAllOwnershipSymbolAssignmentOrDisposeOperation` 和
   `CheckAllOwnershipSymbolReferenceOperation` 在操作入口直接跳过 `unsafe` 成员或
   `unsafe { }` 块中的操作；
 * 局部函数和 lambda 在各自的递归入口检查其声明语法，位于 `unsafe` 上下文时不再新建 walker；
@@ -184,7 +184,7 @@ getter / setter 没有隐式后备字段，其方法体按普通访问器分析�
 | `RAII0001`、`RAII0002`、`RAII0003` | `MethodSymbolInfo` 构造函数 |
 | `RAII0004` | `AnalyzeRegion` 中的有效符号登记与重复检查 |
 | `RAII0005`、`RAII0006` | `AnalyzeBlock` 的无效操作归类 |
-| `RAII0007` | `GetAssigmentTargetOwnershipSymbol` |
+| `RAII0007` | `GetAssignmentTargetOwnershipSymbol` |
 | `RAII0008` | `CheckArgumentLevel`、接收者检查、`GetOutSymbolFromMethodCall` |
 | `RAII0009` | `GetOutSymbolFromMethodCall` |
 | `RAII0010` | `CheckAllOwnershipSymbolReferenceOperation` 的 ref 赋值分支 |
@@ -192,7 +192,7 @@ getter / setter 没有隐式后备字段，其方法体按普通访问器分析�
 | `RAII0012`、`RAII0013` | `GetOwnershipSymbolInfoOf` |
 | `RAII0014` | `DisposableOwnershipAnalyzer.AnalyzeTypeFields` |
 | `RAII0015` | 赋值收集处对 `default` 值的检查 |
-| `RAII0016` | `GetAllOwnershipSymbolAssigmentOrDisposeOperation` 的 `isReturnOrAssigned` 复制检查 |
+| `RAII0016` | `GetAllOwnershipSymbolAssignmentOrDisposeOperation` 的 `isReturnOrAssigned` 复制检查 |
 
 ## 8. 限制与设计后果
 

@@ -401,8 +401,8 @@ namespace RAIISharp.Analysis
                 AnalysisAnonymousFunctionOperation(block.BranchValue);
             }
 
-            var allOwnershipOperations = GetAllOwnershipSymbolAssigmentOrDisposeOperation(block);
-            var invaildOwnershipOperations = new List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)>(allOwnershipOperations.Count);
+            var allOwnershipOperations = GetAllOwnershipSymbolAssignmentOrDisposeOperation(block);
+            var invalidOwnershipOperations = new List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)>(allOwnershipOperations.Count);
             foreach(var assOrDis in allOwnershipOperations)
             {
                 if (assOrDis.assignment != null
@@ -412,31 +412,31 @@ namespace RAIISharp.Analysis
                     continue;
                 }
 
-                bool invaild = true;
-                foreach(var vaildOperation in OwnershipSymbolInfoOfRegion.Values)
+                bool invalid = true;
+                foreach(var validOperation in OwnershipSymbolInfoOfRegion.Values)
                 {
-                    if(assOrDis.assignment == vaildOperation.Item2 || assOrDis.dispose == vaildOperation.Item3)
+                    if(assOrDis.assignment == validOperation.Item2 || assOrDis.dispose == validOperation.Item3)
                     {
-                        invaild = false;
+                        invalid = false;
                         break;
                     }
                 }
-                if(invaild)
+                if(invalid)
                 {
-                    invaildOwnershipOperations.Add(assOrDis);
+                    invalidOwnershipOperations.Add(assOrDis);
                 }
             }
-            for(int i = invaildOwnershipOperations.Count - 2; i >= 0; i--)
+            for(int i = invalidOwnershipOperations.Count - 2; i >= 0; i--)
             {
-                var option = invaildOwnershipOperations[i];
+                var option = invalidOwnershipOperations[i];
                 _report(Diagnostic.Create(
                     OwnershipRules.InvalidOwnershipOperation,
                     LocationOf((IOperation?)option.assignment ?? option.dispose),
                     option.ownershipSymbol.Name));
             }
-            if (invaildOwnershipOperations.Count > 0)
+            if (invalidOwnershipOperations.Count > 0)
             {
-                var symbol = invaildOwnershipOperations[invaildOwnershipOperations.Count - 1];
+                var symbol = invalidOwnershipOperations[invalidOwnershipOperations.Count - 1];
                 if (symbol.assignment != null && symbol.ownershipSymbol is IParameterSymbol parameter)
                 {
                     _report(Diagnostic.Create(
@@ -463,7 +463,7 @@ namespace RAIISharp.Analysis
             }
         }
 
-        private ISymbol? GetAssigmentTargetOwnershipSymbol(IOperation? operation)
+        private ISymbol? GetAssignmentTargetOwnershipSymbol(IOperation? operation)
         {
             if (operation is null)
             {
@@ -514,11 +514,11 @@ namespace RAIISharp.Analysis
                 return null;
             }
             MethodSymbolInfo cap = info;
-            return GetAssigmentTargetOwnershipSymbol(arguments.FirstOrDefault(x => SymbolEqualityComparer.Default.Equals(x.Parameter, cap._outputOwnershipParm))?.Value);
+            return GetAssignmentTargetOwnershipSymbol(arguments.FirstOrDefault(x => SymbolEqualityComparer.Default.Equals(x.Parameter, cap._outputOwnershipParm))?.Value);
         }
 
 
-        private List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)> GetAllOwnershipSymbolAssigmentOrDisposeOperation(IOperation operation, out RefKind returnRef, bool isReturnOrAssigned = false)
+        private List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)> GetAllOwnershipSymbolAssignmentOrDisposeOperation(IOperation operation, out RefKind returnRef, bool isReturnOrAssigned = false)
         {
             returnRef = RefKind.None;
             List<(ISymbol, IOperation?, IInvocationOperation?)> result = new ();
@@ -545,10 +545,10 @@ namespace RAIISharp.Analysis
             {
                 if(currentAssignment is ISimpleAssignmentOperation reference && reference.IsRef)
                 {
-                    result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(currentAssignment.Value, out _, false));
+                    result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(currentAssignment.Value, out _, false));
                     return result;
                 }
-                result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(currentAssignment.Value, out _, true));
+                result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(currentAssignment.Value, out _, true));
                 if(IsDefaultValue(currentAssignment.Value))
                 {
                     _report(Diagnostic.Create(
@@ -556,7 +556,7 @@ namespace RAIISharp.Analysis
                         LocationOf(currentAssignment.Target),
                         currentAssignment.Target.Syntax.ToString()));
                 }
-                ISymbol? symbol = GetAssigmentTargetOwnershipSymbol(currentAssignment.Target);
+                ISymbol? symbol = GetAssignmentTargetOwnershipSymbol(currentAssignment.Target);
                 if (symbol != null)
                 {
                     result.Add((symbol, currentAssignment, null));
@@ -567,7 +567,7 @@ namespace RAIISharp.Analysis
             {
                 foreach(var arg in creationOperation.Arguments)
                 {
-                    result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(arg.Value, out RefKind kind, false));
+                    result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(arg.Value, out RefKind kind, false));
                     CheckArgumentLevel(arg, kind);
                 }
                 ISymbol? symbol = GetOutSymbolFromMethodCall(creationOperation.Arguments, creationOperation.Constructor, operation, isReturnOrAssigned, out MethodSymbolInfo info);
@@ -581,7 +581,7 @@ namespace RAIISharp.Analysis
                 }
                 if (creationOperation.Initializer != null)
                 {
-                    result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(creationOperation.Initializer, out _, false));
+                    result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(creationOperation.Initializer, out _, false));
                 }
                 return result;
             }
@@ -590,7 +590,7 @@ namespace RAIISharp.Analysis
                 ISymbol? symbol = GetOutSymbolFromMethodCall(property.Arguments, property.Property.GetMethod, operation, isReturnOrAssigned, out MethodSymbolInfo info);
                 if (property.Instance != null)
                 {
-                    result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(property.Instance, out RefKind kind, false));
+                    result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(property.Instance, out RefKind kind, false));
                     if(RequiresStrongerLevel(kind, info._thisLevel))
                     {
                         ReportResultLevelMismatch(property.Instance, kind, info._thisLevel);
@@ -598,7 +598,7 @@ namespace RAIISharp.Analysis
                 }
                 foreach (var arg in property.Arguments)
                 {
-                    result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(arg.Value, out RefKind kind, false));
+                    result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(arg.Value, out RefKind kind, false));
                     CheckArgumentLevel(arg, kind);
                 }
                 if (symbol != null)
@@ -615,7 +615,7 @@ namespace RAIISharp.Analysis
             {
                 if(_modelCache.IsDisposeMethod(currentInvocation.TargetMethod))
                 {
-                    ISymbol? symbol = GetAssigmentTargetOwnershipSymbol(currentInvocation.Instance);
+                    ISymbol? symbol = GetAssignmentTargetOwnershipSymbol(currentInvocation.Instance);
                     if(symbol != null)
                     {
                         result.Add((symbol, null, currentInvocation));
@@ -626,7 +626,7 @@ namespace RAIISharp.Analysis
                     ISymbol? symbol = GetOutSymbolFromMethodCall(currentInvocation.Arguments, currentInvocation.TargetMethod, operation, isReturnOrAssigned, out MethodSymbolInfo info);
                     if (currentInvocation.Instance != null)
                     {
-                        result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(currentInvocation.Instance, out RefKind kind, false));
+                        result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(currentInvocation.Instance, out RefKind kind, false));
                         if(RequiresStrongerLevel(kind, info._thisLevel))
                         {
                             ReportResultLevelMismatch(currentInvocation.Instance, kind, info._thisLevel);
@@ -634,7 +634,7 @@ namespace RAIISharp.Analysis
                     }
                     foreach(var arg in currentInvocation.Arguments)
                     {
-                        result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(arg.Value, out RefKind kind, false));
+                        result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(arg.Value, out RefKind kind, false));
                         CheckArgumentLevel(arg, kind);
                     }
                     if(symbol != null)
@@ -653,13 +653,13 @@ namespace RAIISharp.Analysis
                 // A field read passes its own copy check through RAII0011; propagating the
                 // value position into the receiver would blame the receiver instead of the read.
                 bool childIsReturnOrAssigned = isReturnOrAssigned && operation is not IFieldReferenceOperation;
-                result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(child, out _, childIsReturnOrAssigned));
+                result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(child, out _, childIsReturnOrAssigned));
             }
             return result;
         }
 
         private readonly Dictionary<BasicBlock, List<(ISymbol, IOperation?, IInvocationOperation?)>> _ownershipSymbolOperationInfo = new ();
-        private List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)> GetAllOwnershipSymbolAssigmentOrDisposeOperation(BasicBlock block)
+        private List<(ISymbol ownershipSymbol, IOperation? assignment, IInvocationOperation? dispose)> GetAllOwnershipSymbolAssignmentOrDisposeOperation(BasicBlock block)
         {
             if (_ownershipSymbolOperationInfo.TryGetValue(block, out var result))
             {
@@ -669,7 +669,7 @@ namespace RAIISharp.Analysis
             result = new ();
             foreach(var operation in block.Operations)
             {
-                result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(operation, out _));
+                result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(operation, out _));
             }
             if (block.BranchValue != null)
             {
@@ -680,7 +680,7 @@ namespace RAIISharp.Analysis
                 bool isReturn = byValueReturn
                     && block.ConditionKind == ControlFlowConditionKind.None
                     && (block.FallThroughSuccessor?.Semantics ?? default) == ControlFlowBranchSemantics.Return;
-                result.AddRange(GetAllOwnershipSymbolAssigmentOrDisposeOperation(block.BranchValue, out _, isReturn));
+                result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(block.BranchValue, out _, isReturn));
             }
             _ownershipSymbolOperationInfo[block] = result;
             return result;
@@ -753,7 +753,7 @@ namespace RAIISharp.Analysis
             if (operation is IAssignmentOperation assignment)
             {
                 // The target is a write, not a reference source: its validity is checked by
-                // GetAssigmentTargetOwnershipSymbol. Only the value is read here.
+                // GetAssignmentTargetOwnershipSymbol. Only the value is read here.
                 CheckAllOwnershipSymbolReferenceOperation(assignment.Value, nestedLevelOfLocals, currentValidSymbolInfos);
                 return;
             }
@@ -825,20 +825,20 @@ namespace RAIISharp.Analysis
             region = region.EnclosingRegion;
             ControlFlowRegion finallyRegion = region.NestedRegions.First(x => x.Kind == ControlFlowRegionKind.Finally);
 
-            int finallyEntryBolckIndex = finallyRegion.FirstBlockOrdinal;
-            if(finallyEntryBolckIndex < 0 || finallyEntryBolckIndex >= _graph.Blocks.Length)
+            int finallyEntryBlockIndex = finallyRegion.FirstBlockOrdinal;
+            if(finallyEntryBlockIndex < 0 || finallyEntryBlockIndex >= _graph.Blocks.Length)
             {
                 return null;
             }
 
-            BasicBlock finallyEntryBolck = _graph.Blocks[finallyEntryBolckIndex];
-            var disposes = GetAllOwnershipSymbolAssigmentOrDisposeOperation(finallyEntryBolck);
+            BasicBlock finallyEntryBlock = _graph.Blocks[finallyEntryBlockIndex];
+            var disposes = GetAllOwnershipSymbolAssignmentOrDisposeOperation(finallyEntryBlock);
             if(disposes.Count <= 0)
             {
                 return null;
             }
             var firstOne = disposes[0];
-            var operation = finallyEntryBolck.Operations.Length > 0 ? finallyEntryBolck.Operations[0] : finallyEntryBolck.BranchValue ?? throw new NullReferenceException(nameof(finallyEntryBolck.BranchValue));
+            var operation = finallyEntryBlock.Operations.Length > 0 ? finallyEntryBlock.Operations[0] : finallyEntryBlock.BranchValue ?? throw new NullReferenceException(nameof(finallyEntryBlock.BranchValue));
             operation = Unwrap(operation);
             
             if (firstOne.dispose == null || firstOne.dispose != operation)
@@ -860,7 +860,7 @@ namespace RAIISharp.Analysis
                         continue;
                     }
 
-                    var assignments = GetAllOwnershipSymbolAssigmentOrDisposeOperation(block);
+                    var assignments = GetAllOwnershipSymbolAssignmentOrDisposeOperation(block);
                     if (assignments.Count <= 0)
                     {
                         _report(Diagnostic.Create(
