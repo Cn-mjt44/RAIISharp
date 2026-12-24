@@ -404,6 +404,66 @@ namespace RAIISharp.Sample
             ref var reference = ref frame;
             reference = new Frame(8); // RAII0007: ref locals are not ownership targets
         }
+
+        // Unsafe methods are skipped, so the invalid ownership shape below is not reported.
+        public unsafe void UnsafeMethodIsSkipped()
+        {
+            var frame = new Frame(30);
+            frame.Render();
+            frame.Dispose();
+            int* buffer = stackalloc int[1];
+            *buffer = 0;
+        }
+
+        // Unsafe blocks are skipped, while the surrounding safe code is still analyzed.
+        public void UnsafeBlockIsSkipped()
+        {
+            var frame = new Frame(31);
+            try
+            {
+                frame.Render();
+                unsafe
+                {
+                    var inner = new Frame(32);
+                    inner.Render();
+                    inner.Dispose();
+                    int* buffer = stackalloc int[1];
+                    *buffer = 0;
+                }
+            }
+            finally
+            {
+                frame.Dispose();
+            }
+        }
+
+        // Unsafe local functions are skipped as well.
+        public void UnsafeLocalFunctionIsSkipped()
+        {
+            unsafe void Inner()
+            {
+                var frame = new Frame(33);
+                frame.Render();
+                frame.Dispose();
+                int* buffer = stackalloc int[1];
+                *buffer = 0;
+            }
+
+            Inner();
+        }
+    }
+
+    /// <summary>
+    /// An unsafe type is skipped entirely: its members are not analyzed, including fields that
+    /// would otherwise be reported as RAII0014.
+    /// </summary>
+    internal unsafe ref struct UnsafeFrame
+    {
+        public Frame Current;
+
+        public void Dispose() => Current.Dispose();
+
+        public void Reset() => Current = new Frame(34);
     }
 
     /// <summary>
