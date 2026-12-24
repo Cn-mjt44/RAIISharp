@@ -2,7 +2,7 @@ English | [简体中文](README.zh-Hans.md)
 
 # RAIISharp
 
-RAIISharp is a Roslyn analyzer that enforces an explicit ownership discipline for disposable
+RAIISharp is a Roslyn analyzer **`learn project`**, that enforces an explicit ownership discipline for disposable
 **ref structs**. A `ref struct` that exposes a parameterless `Dispose` method is treated as a
 resource with one owner. The analyzer checks the shapes that ownership may take: an owned local is
 released by a `try`/`finally` immediately after it is acquired (or by an equivalent lowering such
