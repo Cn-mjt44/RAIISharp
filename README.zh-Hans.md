@@ -219,6 +219,36 @@ ref struct Holder
 frame = default; // RAII0015
 ```
 
+## Unsafe 代码豁免
+
+处于 `unsafe` 上下文中的代码豁免所有规则。低层代码与互操作代码可以借此绕过所有权约束，无需
+修改分析器配置。`unsafe` 上下文包括：
+
+* 带有 `unsafe` 修饰符的声明：类型、成员（方法、构造函数、属性……）、访问器或局部函数；
+* `unsafe { ... }` 语句块；
+* 嵌套在上述任一位置中的代码，包括在其中声明的 lambda 与局部函数。
+
+只有被标记的部分被豁免。`unsafe` 块之前和之后的安全代码仍会被分析，块内的所有权操作也不会
+为周围代码登记获取或释放。`unsafe` 成员会跳过其整个方法体，包括其中嵌套的安全块；`unsafe`
+类型则整个被跳过，因此它的字段也不会报告 `RAII0014`。
+
+```csharp
+unsafe void LowLevel()
+{
+    var frame = new Frame(0); // 跳过：不要求释放 try
+    int* buffer = stackalloc int[1];
+    *buffer = 0;
+}
+
+void Safe()
+{
+    var frame = new Frame(0); // RAII0005：仍会被分析
+}
+```
+
+要在项目中编译这些代码，必须启用 unsafe 代码，可通过
+`<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` 或 `/unsafe` 编译器选项。
+
 ## 本地化
 
 诊断文本提供**英语**（中性资源）与**简体中文**（`zh-Hans`）两种语言。每条规则的标题、消息与
@@ -249,7 +279,7 @@ DOTNET_CLI_UI_LANGUAGE=zh-CN dotnet build
 
 ```bash
 dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
-# artifacts/RAIISharp.0.0.1-alpha.nupkg
+# artifacts/RAIISharp.0.0.5-alpha.nupkg
 ```
 
 该包包含分析器本体，以及每种已翻译语言一个卫星程序集：
@@ -265,7 +295,7 @@ dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="RAIISharp" Version="0.0.1-alpha" PrivateAssets="all" />
+  <PackageReference Include="RAIISharp" Version="0.0.5-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -275,7 +305,7 @@ dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
 
 ```bash
 dotnet nuget add source ./artifacts --name raiisharp-local
-dotnet add package RAIISharp --version 0.0.1-alpha --source ./artifacts
+dotnet add package RAIISharp --version 0.0.5-alpha --source ./artifacts
 ```
 
 任何 NuGet 源都可以用同样的方式（私有 Azure Artifacts、GitHub Packages、nuget.org……）。
@@ -330,7 +360,7 @@ dotnet_diagnostic.RAII0011.severity = warning
   被分析。
 * 一个错误可能产生不止一条诊断。例如，未受保护的局部变量会在获取处报告 `RAII0005`，并在之后每次
   读取时报告 `RAII0011`。
-* 生成的代码会被跳过。`unsafe` 成员或块中的代码同样会被跳过。
+* 生成的代码会被跳过。`unsafe` 代码同样豁免，详见 [Unsafe 代码豁免](#unsafe-代码豁免)。
 * 分析器共包含 16 条规则；规则的标题与严重性列在
   [`AnalyzerReleases.Unshipped.md`](src/RAIISharp/AnalyzerReleases.Unshipped.md) 中。
 

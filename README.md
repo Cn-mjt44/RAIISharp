@@ -235,6 +235,38 @@ even where C# accepts it:
 frame = default; // RAII0015
 ```
 
+## Unsafe code
+
+Code in an `unsafe` context is exempt from every rule. This lets low-level and interop code bypass
+the ownership discipline without configuring the analyzer. An unsafe context is:
+
+* a declaration marked `unsafe`: a type, a member (method, constructor, property, ...), an accessor
+  or a local function;
+* an `unsafe { ... }` statement block;
+* any code nested inside one of the above, including lambdas and local functions declared there.
+
+Only the marked part is exempt. Safe code before and after an `unsafe` block is still analyzed, and
+ownership operations inside the block do not register as acquisitions or releases for the
+surrounding code. An `unsafe` member skips its whole body, including nested safe blocks; an
+`unsafe` type is skipped entirely, so its fields do not produce `RAII0014` either.
+
+```csharp
+unsafe void LowLevel()
+{
+    var frame = new Frame(0); // skipped: no releasing try is required
+    int* buffer = stackalloc int[1];
+    *buffer = 0;
+}
+
+void Safe()
+{
+    var frame = new Frame(0); // RAII0005: still analyzed
+}
+```
+
+The project must enable unsafe code for this to compile, through
+`<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` or the `/unsafe` compiler option.
+
 ## Localization
 
 Diagnostic text ships in **English** (the neutral resources) and **Simplified Chinese**
@@ -267,7 +299,7 @@ generated `<culture>/RAIISharp.resources.dll` next to the analyzer, and nothing 
 
 ```bash
 dotnet pack src/RAIISharp/RAIISharp.csproj -c Release -o artifacts
-# artifacts/RAIISharp.0.0.1-alpha.nupkg
+# artifacts/RAIISharp.0.0.5-alpha.nupkg
 ```
 
 The package contains the analyzer plus one satellite assembly per translated language:
@@ -284,7 +316,7 @@ copied to the output folder.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="RAIISharp" Version="0.0.1-alpha" PrivateAssets="all" />
+  <PackageReference Include="RAIISharp" Version="0.0.5-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -295,7 +327,7 @@ From a local folder feed:
 
 ```bash
 dotnet nuget add source ./artifacts --name raiisharp-local
-dotnet add package RAIISharp --version 0.0.1-alpha --source ./artifacts
+dotnet add package RAIISharp --version 0.0.5-alpha --source ./artifacts
 ```
 
 Any NuGet feed works the same way (private Azure Artifacts, GitHub Packages, nuget.org, ...).
@@ -355,7 +387,7 @@ The implementation is described in more detail in
   lambdas and initializers are all analyzed as separate bodies.
 * A single mistake can produce more than one diagnostic. For example, an unguarded local reports
   `RAII0005` at its acquisition and `RAII0011` at each later read.
-* Generated code is skipped. Code inside an `unsafe` member or block is skipped as well.
+* Generated code is skipped. `unsafe` code is exempt as well; see [Unsafe code](#unsafe-code).
 * The analyzer ships 16 rules; their titles and severities are listed in
   [`AnalyzerReleases.Unshipped.md`](src/RAIISharp/AnalyzerReleases.Unshipped.md).
 
