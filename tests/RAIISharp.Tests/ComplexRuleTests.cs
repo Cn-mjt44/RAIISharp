@@ -284,7 +284,7 @@ namespace RAIISharp.Tests
                 }
             }
             """,
-            "RAII0002@5");
+            "RAII0002@5", "RAII0009@8");
 
         [Fact]
         public Task MultipleInvalidOperationsInOneBlock() => Verify.DiagnosticsAsync(

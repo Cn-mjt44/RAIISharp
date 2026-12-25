@@ -673,10 +673,9 @@ namespace RAIISharp.Analysis
             }
             if (block.BranchValue != null)
             {
-                // A ref return hands over a borrow, not a copy of the value, so only a
-                // by-value return puts its expression in an owner slot.
-                bool isReturn = !_methodSymbolInfo._method.ReturnsByRef
-                    && !_methodSymbolInfo._method.ReturnsByRefReadonly
+                // Only a by-value ownership result puts its expression in an owner slot:
+                // a ref return hands over a borrow, and an out-parameter result flows elsewhere.
+                bool isReturn = _methodSymbolInfo._outputOwnershipKind == RefKind.None
                     && _methodSymbolInfo._outputOwnershipType != null
                     && block.ConditionKind == ControlFlowConditionKind.None
                     && (block.FallThroughSuccessor?.Semantics ?? default) == ControlFlowBranchSemantics.Return;
