@@ -675,9 +675,9 @@ namespace RAIISharp.Analysis
             {
                 // A ref return hands over a borrow, not a copy of the value, so only a
                 // by-value return puts its expression in an owner slot.
-                bool byValueReturn = !_methodSymbolInfo._method.ReturnsByRef
-                    && !_methodSymbolInfo._method.ReturnsByRefReadonly;
-                bool isReturn = byValueReturn
+                bool isReturn = !_methodSymbolInfo._method.ReturnsByRef
+                    && !_methodSymbolInfo._method.ReturnsByRefReadonly
+                    && _methodSymbolInfo._outputOwnershipType != null
                     && block.ConditionKind == ControlFlowConditionKind.None
                     && (block.FallThroughSuccessor?.Semantics ?? default) == ControlFlowBranchSemantics.Return;
                 result.AddRange(GetAllOwnershipSymbolAssignmentOrDisposeOperation(block.BranchValue, out _, isReturn));

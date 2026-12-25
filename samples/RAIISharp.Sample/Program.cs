@@ -238,6 +238,12 @@ namespace RAIISharp.Sample
             }
         }
 
+        public int TestNoneOwnership()
+        {
+            int x = 1;
+            return x;
+        }
+
         // Rejected: no releasing try follows the out acquisition, so the acquisition, read, and
         // dispose are invalid.
         public static void CreateAndMisuse()
